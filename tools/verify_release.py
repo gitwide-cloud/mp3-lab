@@ -4,6 +4,10 @@ repo='https://api.github.com/repos/gitwide-cloud/mp3-lab'
 tag=sys.argv[1]
 with urllib.request.urlopen(repo+'/releases/tags/'+tag) as response:release=json.load(response)
 assert not release['draft']
+names={a['name'] for a in release['assets']}
+assert {'mp3-lab-setup.exe','mp3-lab-linux.zip','mp3-lab.apk','SHA256SUMS.txt','android-signing-certificate.txt'}<=names
+if tag.startswith('v0.3.'):
+    assert 'mp3-lab-windows.zip' not in names,'Windows portable ZIP must stay internal'
 out=pathlib.Path(__file__).resolve().parents[1]/'dist'/tag;out.mkdir(parents=True,exist_ok=True)
 for asset in release['assets']:
     dest=out/asset['name']
@@ -12,6 +16,8 @@ for asset in release['assets']:
 for line in (out/'SHA256SUMS.txt').read_text().splitlines():
     expected,name=line.split(maxsplit=1);name=name.strip()
     assert hashlib.sha256((out/name).read_bytes()).hexdigest()==expected,name
+certificate=(out/'android-signing-certificate.txt').read_text().lower()
+assert '047a91a2cc096fb270e32ae736359b92e2b5a9139b8dd58b58dad0a67fe2c514' in certificate,'Android signing identity changed'
 for platform,magic in [('windows',b'MZ'),('linux',b'\x7fELF')]:
     package=out/f'mp3-lab-{platform}.zip'
     if platform=='windows' and not package.exists():continue

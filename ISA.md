@@ -18,7 +18,7 @@ MP3 Lab keeps its own repository, executable, Android application ID, signing ke
 
 ## Status
 
-Implemented on `feature/standalone-studio`. Runtime candidate `684a51f` passed all required Windows/Linux/Android build and audio/lifecycle jobs in [run 48897613933](https://github.com/gitwide-cloud/mp3-lab/actions/runs/48897613933). An additional Android saved-result document test and source-notice download resilience are undergoing final validation. Publication is still pending.
+Implementation and interaction acceptance are complete. Final candidate `58e590f` passed all required Windows/Linux/Android jobs in [run 48899457965](https://github.com/gitwide-cloud/mp3-lab/actions/runs/48899457965), including eight Android API 35 tests, saved-result document playback, real model inference and installed Windows dependency/download checks. Its APK retained the existing signing certificate and ARM64 production libraries. Main release publication is separately gated on all required jobs and verified through public asset downloads.
 
 Independent Windows interaction acceptance passed on the staged `684a51f` binary: the 3–16 second selection transferred to multitrack with both 1.2-second fades and normalization intact; combined preview played; Stop/cancel returned cleanly. Remove-vocals processed preview cancellation also worked. All four workspaces were inspected. Android visual acceptance used real rendered captures; its functional evidence comes from the emulator tests. No physical phone or speaker listening is claimed.
 
