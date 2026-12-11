@@ -30,4 +30,22 @@ with tempfile.TemporaryDirectory() as directory:
     info=json.loads(run('ffprobe','-v','error','-show_streams','-of','json',output))
     assert info['streams'][0]['codec_name']=='mp3' and info['streams'][0]['bit_rate']=='256000'
     run('ffplay','-nodisp','-autoexit','-loglevel','error',output)
+    # Exercise the shipped extractor, HTML media discovery and final transcoder
+    # together without external websites or developer tools on PATH.
+    import http.server, threading
+    wave=pathlib.Path(directory)/'tone.wav'
+    run('ffmpeg','-y','-v','error','-f','lavfi','-i','sine=frequency=330:duration=1',wave)
+    class Fixture(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            audio=self.path=='/tone.wav'
+            data=wave.read_bytes() if audio else b'<html><head><title>MP3 Lab fixture</title></head><body><audio controls src="/tone.wav"></audio></body></html>'
+            self.send_response(200);self.send_header('Content-Type','audio/wav' if audio else 'text/html');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+        def log_message(self,*args):pass
+    server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Fixture)
+    serving=threading.Thread(target=server.serve_forever,daemon=True);serving.start()
+    try:
+        run('studio/yt-dlp','--ignore-config','--no-playlist','--socket-timeout','5','--retries','0','-x','--audio-format','mp3','--audio-quality','256K','--ffmpeg-location',folder,'-o',pathlib.Path(directory)/'download.%(ext)s','--',f'http://127.0.0.1:{server.server_port}/page.html')
+        info=json.loads(run('ffprobe','-v','error','-show_streams','-of','json',pathlib.Path(directory)/'download.mp3'))
+        assert info['streams'][0]['codec_name']=='mp3' and info['streams'][0]['bit_rate']=='256000'
+    finally:server.shutdown();server.server_close();serving.join(timeout=2)
 print('Bundled probe, normalization, gain, fades, limiter, 256 kbps MP3 and SDL playback passed with system-only PATH.')
