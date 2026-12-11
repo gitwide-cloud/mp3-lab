@@ -286,8 +286,6 @@ fn render_output(
     if cancel.load(Relaxed) {
         return Err("Lab render canceled".into());
     }
-    pending
-        .persist_noclobber(output)
-        .map_err(|e| e.error.to_string())?;
+    crate::jobs::publish(pending.path(), output)?;
     Ok(())
 }

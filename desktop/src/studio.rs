@@ -10,7 +10,7 @@ use std::{
         mpsc,
     },
 };
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Clip {
     pub path: PathBuf,
     pub lane: usize,
@@ -21,6 +21,7 @@ pub struct Clip {
     pub fade_in: f64,
     pub fade_out: f64,
     pub normalize: bool,
+    #[serde(default)]
     pub processing: Processing,
 }
 impl Clip {
@@ -146,7 +147,7 @@ pub fn render(clips: &[Clip], output: &Path, cancel: Arc<AtomicBool>) -> Result<
         return Err("Mix cancelled".into());
     }
     // Hard link is atomic and refuses to clobber an existing destination.
-    std::fs::hard_link(&pending, output).map_err(|e| format!("Could not publish mix: {e}"))?;
+    crate::jobs::publish(&pending, output)?;
     Ok(())
 }
 #[derive(Default)]
@@ -415,6 +416,7 @@ impl Studio {
                 }
             });
         }
+        let before_edit = self.clips.clone();
         if let Some(c) = self.clips.get_mut(self.selected) {
             ui.label(c.path.display().to_string());
             if !c.path.is_file() && ui.button("Relink missing source").clicked() {
@@ -443,6 +445,12 @@ impl Studio {
                 });
             ui.checkbox(&mut c.normalize, "Normalize to -16 LUFS");
             processing_controls(ui, &mut c.processing);
+        }
+        if self.clips != before_edit {
+            self.undo.push(before_edit);
+            if self.undo.len() > 40 {
+                self.undo.remove(0);
+            }
         }
         ui.horizontal_wrapped(|ui| {
             if ui

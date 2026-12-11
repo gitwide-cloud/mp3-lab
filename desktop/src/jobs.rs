@@ -7,11 +7,34 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+fn terminate(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        let mut command = crate::command("taskkill");
+        let _ = command
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
 pub fn run(mut cmd: Command, cancel: Arc<AtomicBool>) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     cmd.stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let mut stderr = child.stderr.take().ok_or("Missing process diagnostics")?;
-    let log = std::thread::spawn(move || {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let mut chunk = [0; 4096];
         while let Ok(n) = stderr.read(&mut chunk) {
@@ -23,18 +46,19 @@ pub fn run(mut cmd: Command, cancel: Arc<AtomicBool>) -> Result<(), String> {
                 bytes.drain(..bytes.len() - 32768);
             }
         }
-        String::from_utf8_lossy(&bytes).into_owned()
+        let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
     });
     loop {
         if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = log.join();
+            terminate(&mut child);
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
             return Err("Cancelled; no completed output published".into());
         }
         match child.try_wait() {
             Ok(Some(status)) => {
-                let text = log.join().unwrap_or_default();
+                let text = rx
+                    .recv_timeout(std::time::Duration::from_secs(2))
+                    .unwrap_or_default();
                 return if status.success() {
                     Ok(())
                 } else {
@@ -43,13 +67,31 @@ pub fn run(mut cmd: Command, cancel: Arc<AtomicBool>) -> Result<(), String> {
             }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(40)),
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = log.join();
+                terminate(&mut child);
                 return Err(e.to_string());
             }
         }
     }
+}
+pub fn publish(source: &Path, destination: &Path) -> Result<(), String> {
+    // Prefer atomic, exclusive publication. FAT/exFAT also support the exclusive-copy fallback.
+    if std::fs::hard_link(source, destination).is_ok() {
+        return Ok(());
+    }
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|e| e.to_string())?;
+    let result = std::fs::File::open(source)
+        .and_then(|mut input| std::io::copy(&mut input, &mut out))
+        .and_then(|_| out.sync_all());
+    drop(out);
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(destination);
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 pub fn validate_audio(path: &Path) -> Result<(), String> {
     let d = crate::duration(path)?;

@@ -21,3 +21,5 @@ Mobile stems process selections up to ten minutes in eleven-second windows, with
 ## Provenance
 
 AMP Verse adapters are vendored under MIT with their source commit and original licenses in `third-party/amp-verse`. SCNet, ONNX Runtime, Rust libraries and bundled downloader dependencies retain separate notices. All adapters and project IDs are owned and released by MP3 Lab.
+
+Desktop projects with per-clip stem/EQ/filter processing retain those settings when opened on Android, but mobile timeline rendering rejects them explicitly. Render the processed clip on desktop and relink it on mobile. Mobile also enforces its smaller lane/clip limits.

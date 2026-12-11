@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 pub struct Processing {
     /// Neutral is zero; -1 removes a component, +1 boosts it (the DJ knob convention).
     pub stems: [f32; 4],
-    pub eq_db: [f32; 4],
+    pub eq_db: [f32; 3],
     /// Negative is low-pass, positive is high-pass; zero bypasses the filter.
     pub filter: f32,
 }

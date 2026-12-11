@@ -17,11 +17,15 @@ final class StemEngine implements AutoCloseable {
         try(OrtSession.SessionOptions options=new OrtSession.SessionOptions()){options.setIntraOpNumThreads(2);options.setInterOpNumThreads(1);session=environment.createSession(model,options);}
         if(!session.getInputNames().equals(Collections.singleton("mix_spec"))||!session.getOutputNames().equals(Collections.singleton("stems_spec"))){session.close();throw new IOException("Unexpected stem model contract");}
     }
-    float[][] separate(float[] original)throws Exception{
-        Spectral.Input input=Spectral.analyze(original);int frames=original.length/2;
-        try(OnnxTensor tensor=OnnxTensor.createTensor(environment,FloatBuffer.wrap(input.values),new long[]{1,4,2049,476});OrtSession.Result output=session.run(Collections.singletonMap("mix_spec",tensor))){
-            OnnxTensor value=(OnnxTensor)output.get("stems_spec").orElseThrow(()->new IOException("No separated spectrum"));if(!Arrays.equals(value.getInfo().getShape(),new long[]{1,16,2049,476}))throw new IOException("Invalid stem output shape");
-            FloatBuffer spectrum=value.getFloatBuffer();float[] vocals=Spectral.synthesize(spectrum,3,frames,input.scale),drums=Spectral.synthesize(spectrum,0,frames,input.scale),bass=Spectral.synthesize(spectrum,1,frames,input.scale),other=new float[original.length];for(int i=0;i<other.length;i++)other[i]=original[i]-vocals[i]-drums[i]-bass[i];return new float[][]{vocals,drums,bass,other};
+    float[][] separate(float[] original)throws Exception{return separate(original,new AtomicBoolean());}
+    float[][] separate(float[] original,AtomicBoolean cancel)throws Exception{
+        if(cancel.get())throw new IOException("Cancelled");Spectral.Input input=Spectral.analyze(original);int frames=original.length/2;
+        try(OrtSession.RunOptions options=new OrtSession.RunOptions();OnnxTensor tensor=OnnxTensor.createTensor(environment,FloatBuffer.wrap(input.values),new long[]{1,4,2049,476})){
+            AtomicBoolean finished=new AtomicBoolean();Thread watcher=new Thread(()->{try{while(!finished.get()){if(cancel.get()){options.setTerminate(true);break;}Thread.sleep(50);}}catch(Exception ignored){}},"MP3 Lab inference cancel");watcher.start();
+            try(OrtSession.Result output=session.run(Collections.singletonMap("mix_spec",tensor),options)){
+                OnnxTensor value=(OnnxTensor)output.get("stems_spec").orElseThrow(()->new IOException("No separated spectrum"));if(!Arrays.equals(value.getInfo().getShape(),new long[]{1,16,2049,476}))throw new IOException("Invalid stem output shape");
+                FloatBuffer spectrum=value.getFloatBuffer();float[] vocals=Spectral.synthesize(spectrum,3,frames,input.scale),drums=Spectral.synthesize(spectrum,0,frames,input.scale),bass=Spectral.synthesize(spectrum,1,frames,input.scale),other=new float[original.length];for(int i=0;i<other.length;i++)other[i]=original[i]-vocals[i]-drums[i]-bass[i];if(cancel.get())throw new IOException("Cancelled");return new float[][]{vocals,drums,bass,other};
+            }finally{finished.set(true);watcher.interrupt();watcher.join();}
         }
     }
     interface Progress{void window(double done,double total);}
@@ -30,12 +34,12 @@ final class StemEngine implements AutoCloseable {
         File raw=File.createTempFile("stem-mix-",".pcm",cache),window=File.createTempFile("stem-window-",".pcm",cache);int total=(int)Math.round(length*44100),at=0,overlap=22050,hop=Spectral.FRAMES-overlap;float[] tail=new float[0];
         try{
             try(DataOutputStream mixed=new DataOutputStream(new BufferedOutputStream(new FileOutputStream(raw),65536))){while(at<total){if(cancel.get())throw new IOException("Stem processing cancelled");int frames=Math.min(Spectral.FRAMES,total-at);
-                FFmpegSession decode=FFmpegKit.executeWithArguments(new String[]{"-y","-v","error","-ss",Double.toString(start+at/44100.),"-i",source.toString(),"-t",Double.toString(frames/44100.),"-vn","-ac","2","-ar","44100","-f","f32le",window.toString()});if(!ReturnCode.isSuccess(decode.getReturnCode()))throw new IOException("Stem source decode failed");
+                AudioJob.run(new String[]{"-y","-v","error","-ss",Double.toString(start+at/44100.),"-i",source.toString(),"-t",Double.toString(frames/44100.),"-vn","-ac","2","-ar","44100","-f","f32le",window.toString()},cancel);
                 if(window.length()>Spectral.FRAMES*8L||window.length()%8!=0||window.length()==0)throw new IOException("Invalid decoded stem window");float[] audio=new float[(int)window.length()/4];try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(window)))){for(int i=0;i<audio.length;i++)audio[i]=Float.intBitsToFloat(Integer.reverseBytes(in.readInt()));}
-                float[][] parts=separate(audio);float[] result=new float[audio.length];for(int i=0;i<result.length;i++)for(int p=0;p<4;p++)result[i]+=parts[p][i]*levels[p];int blend=Math.min(tail.length,result.length)/2;for(int f=0;f<blend;f++){float ratio=f/(float)Math.max(1,blend-1);for(int ch=0;ch<2;ch++){int i=f*2+ch;result[i]=tail[i]*(1-ratio)+result[i]*ratio;}}
+                float[][] parts=separate(audio,cancel);float[] result=new float[audio.length];for(int i=0;i<result.length;i++)for(int p=0;p<4;p++)result[i]+=parts[p][i]*levels[p];int blend=Math.min(tail.length,result.length)/2;for(int f=0;f<blend;f++){float ratio=f/(float)Math.max(1,blend-1);for(int ch=0;ch<2;ch++){int i=f*2+ch;result[i]=tail[i]*(1-ratio)+result[i]*ratio;}}
                 int decoded=audio.length/2,emit=frames<Spectral.FRAMES||decoded<frames?decoded:hop;tail=Arrays.copyOfRange(result,emit*2,result.length);for(int i=0;i<emit*2;i++)mixed.writeInt(Integer.reverseBytes(Float.floatToIntBits(result[i])));at+=emit;progress.window(at/44100.,length);if(decoded<frames)break;
             }}
-            if(cancel.get())throw new IOException("Stem processing cancelled");FFmpegSession encode=FFmpegKit.executeWithArguments(new String[]{"-y","-v","error","-f","f32le","-ar","44100","-ac","2","-i",raw.toString(),"-af","alimiter=limit=0.95:level=0:latency=1","-c:a","libmp3lame","-b:a","256k",output.toString()});if(!ReturnCode.isSuccess(encode.getReturnCode())||cancel.get())throw new IOException("Stem export failed or cancelled");
+            if(cancel.get())throw new IOException("Stem processing cancelled");AudioJob.run(new String[]{"-y","-v","error","-f","f32le","-ar","44100","-ac","2","-i",raw.toString(),"-af","alimiter=limit=0.95:level=0:latency=1","-c:a","libmp3lame","-b:a","256k",output.toString()},cancel);
         }finally{raw.delete();window.delete();}
     }
     public void close()throws OrtException{session.close();}

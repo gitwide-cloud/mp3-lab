@@ -246,7 +246,7 @@ pub fn fetch(
     if cancel.load(Ordering::Relaxed) {
         return Err("Download cancelled".into());
     }
-    std::fs::hard_link(&encoded, output).map_err(|e| e.to_string())?;
+    crate::jobs::publish(&encoded, output)?;
     Ok(())
 }
 #[cfg(test)]

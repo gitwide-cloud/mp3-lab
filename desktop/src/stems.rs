@@ -176,6 +176,15 @@ mod tests {
             Duration::from_secs(120),
         )
         .unwrap();
+        let energy: f64 = parts[..3]
+            .iter()
+            .flat_map(|p| p.iter())
+            .map(|v| (*v as f64).powi(2))
+            .sum();
+        assert!(
+            energy > 1e-10,
+            "Model must produce actual estimated components"
+        );
         for i in 0..pcm.len() {
             assert!((parts.iter().map(|p| p[i]).sum::<f32>() - pcm[i]).abs() < 1e-5);
         }

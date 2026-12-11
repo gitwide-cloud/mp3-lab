@@ -113,7 +113,7 @@ def package(worker, output, target, model_source=None, runtime_wheel=None, fetch
     files.update({worker_name: worker_bytes, "scnet.int8.onnx": model,
                   "NOTICES.md": (ROOT / "vendor/amp-stem-worker/NOTICES.md").read_bytes(),
                   "LICENSES/SCNet-MIT.txt": model_license,
-                  "LICENSES/AMP-Verse-LICENSE.txt": (ROOT / "LICENSE").read_bytes()})
+                  "LICENSES/AMP-Verse-LICENSE.txt": (ROOT / "third-party/amp-verse/LICENSE").read_bytes()})
     entries = [{"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                for name, data in sorted(files.items())]
     manifest = {"schema": 1, "module": "amp-live-stems", "target": target,

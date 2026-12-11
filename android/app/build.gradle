@@ -30,6 +30,7 @@ android {
     }
     if (project.hasProperty('qa')) {
         buildTypes { debug { applicationIdSuffix '.qa' } }
+        defaultConfig { ndk { abiFilters.clear(); abiFilters 'arm64-v8a', 'x86_64' } }
     }
 }
 
