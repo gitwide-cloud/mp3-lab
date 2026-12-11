@@ -42,15 +42,15 @@ final class MobileTimeline {
     void remember(){try{undo.addLast(snapshot());while(undo.size()>30)undo.removeFirst();}catch(Exception error){a.report(error.getMessage());}}
     void save(){try{if(!a.getSharedPreferences("lab-timeline",0).edit().putString("clips",snapshot()).commit())a.report("Timeline could not be saved");}catch(Exception error){a.report(error.getMessage());}}
     void attach(){
-        LinearLayout box=a.column();a.button(box,"Expand timeline",v->{panel.setVisibility(panel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);((Button)v).setText(panel.getVisibility()==View.VISIBLE?"Collapse timeline":"Expand timeline");});
-        panel=a.column();panel.setVisibility(View.GONE);a.add(box,panel);a.add(panel,a.label("Multiple lanes · drag clips to move · tap a clip for exact edits",13,0xffb0bac5));
+        LinearLayout box=a.column();
+        panel=a.column();panel.setVisibility(View.VISIBLE);a.add(box,panel);a.add(panel,a.label("Multiple lanes · drag clips to move · tap a clip for exact edits",13,0xffb0bac5));
         LinearLayout actions=new LinearLayout(a);action(actions,"Add audio",()->pick(-1));action(actions,"Add current clip",this::current);action(actions,"Undo",()->{if(!a.busy&&!undo.isEmpty())try{restore(undo.removeLast());save();refresh();}catch(Exception e){a.report(e.getMessage());}});a.add(panel,actions);
         LinearLayout navigation=new LinearLayout(a);action(navigation,"‹",()->{viewStart=Math.max(0,viewStart-span()/4);view.invalidate();});action(navigation,"−",()->{zoom=Math.max(1,zoom/2);view.invalidate();});action(navigation,"+",()->{zoom=Math.min(128,zoom*2);view.invalidate();});action(navigation,"›",()->{viewStart=Math.min(Math.max(0,length()-span()/4),viewStart+span()/4);view.invalidate();});a.add(panel,navigation);
         view=new TimelineView();a.add(panel,view);summary=a.label("",13,0xfff0f0ed);a.add(panel,summary);
-        audition=new SeekBar(a);audition.setMax(1000);audition.setMinimumHeight(a.dp(48));audition.setContentDescription("Seek combined timeline preview");audition.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int value,boolean user){}public void onStopTrackingTouch(SeekBar b){if(preview!=null)try{preview.seekTo(preview.getDuration()*b.getProgress()/1000);}catch(IllegalStateException ignored){}}});a.add(panel,audition);
+        audition=new SeekBar(a);audition.setMax(1000);audition.setMinimumHeight(a.dp(48));audition.setContentDescription("Seek combined timeline preview");audition.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int value,boolean user){}public void onStopTrackingTouch(SeekBar b){if(preview!=null)try{preview.seekTo(preview.getDuration()*b.getProgress()/1000);}catch(IllegalStateException ignored){}}});Retro.seek(audition,Math.max(1,a.dp(1)));a.add(panel,audition);
         LinearLayout transport=new LinearLayout(a);action(transport,"Preview mix",()->render(false));action(transport,"Stop",this::stop);action(transport,"Export MP3",()->render(true));a.add(panel,transport);
         LinearLayout project=new LinearLayout(a);action(project,"Save project",this::saveProject);action(project,"Open project",this::openProject);action(project,"Cancel render",this::cancel);a.add(panel,project);
-        list=a.column();a.add(panel,list);a.addSection("Mix timeline",box);refresh();
+        list=a.column();a.add(panel,list);a.addSection("Multitrack editor",box);refresh();
     }
     void action(LinearLayout row,String title,Runnable run){Button b=new Button(a);b.setText(title);Retro.button(b);b.setMinHeight(a.dp(48));b.setOnClickListener(v->run.run());row.addView(b,new LinearLayout.LayoutParams(0,a.dp(50),1));}
     double length(){double end=0;for(Clip clip:clips)end=Math.max(end,clip.position+clip.out-clip.in);return end;}

@@ -29,12 +29,13 @@ public class MainActivity extends Activity {
     void releasePreviewFocus(){if(focusManager!=null&&previewFocus!=null)focusManager.abandonAudioFocusRequest(previewFocus);}
     java.util.ArrayList<View> singleViews=new java.util.ArrayList<>();
     View timelineBlock,stemBlock,downloadBlock,resultBlock;
-    void showWorkspace(int workspace){stop();timeline.stop();studioTools.stopPreview();for(View v:singleViews)v.setVisibility(workspace==0?View.VISIBLE:View.GONE);timelineBlock.setVisibility(workspace==1?View.VISIBLE:View.GONE);stemBlock.setVisibility(workspace==2?View.VISIBLE:View.GONE);downloadBlock.setVisibility(workspace==3?View.VISIBLE:View.GONE);resultBlock.setVisibility(workspace>=2?View.VISIBLE:View.GONE);if(workspace==1)timeline.panel.setVisibility(View.VISIBLE);editorScroll.scrollTo(0,0);}
+    final Button[] workspaceTabs=new Button[4];
+    void showWorkspace(int workspace){for(int i=0;i<workspaceTabs.length;i++)if(workspaceTabs[i]!=null){workspaceTabs[i].setSelected(i==workspace);workspaceTabs[i].setTextColor(i==workspace?0xff163c7f:0xff101216);}stop();timeline.stop();studioTools.stopPreview();for(View v:singleViews)v.setVisibility(workspace==0?View.VISIBLE:View.GONE);timelineBlock.setVisibility(workspace==1?View.VISIBLE:View.GONE);stemBlock.setVisibility(workspace==2?View.VISIBLE:View.GONE);downloadBlock.setVisibility(workspace==3?View.VISIBLE:View.GONE);resultBlock.setVisibility(workspace>=2?View.VISIBLE:View.GONE);if(workspace==1)timeline.panel.setVisibility(View.VISIBLE);editorScroll.scrollTo(0,0);}
     void timelineSection(){
         int existing=root.getChildCount();for(int i=2;i<existing;i++)singleViews.add(root.getChildAt(i));
         timeline=new MobileTimeline(this);timeline.attach();timelineBlock=root.getChildAt(existing);
         studioTools=new StudioTools(this);studioTools.attach();stemBlock=root.getChildAt(existing+1);downloadBlock=root.getChildAt(existing+2);resultBlock=root.getChildAt(existing+3);
-        LinearLayout tabs=new LinearLayout(this);String[] labels={"Single","Multitrack","Stems","Download"};for(int i=0;i<labels.length;i++){final int target=i;Button b=new Button(this);b.setText(labels[i]);Retro.button(b);b.setTextSize(13);b.setContentDescription("Open "+labels[i]+" workspace");b.setOnClickListener(v->showWorkspace(target));tabs.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));}root.addView(tabs,2);
+        LinearLayout tabs=new LinearLayout(this);String[] labels={"Single","Multitrack","Stems","Download"};for(int i=0;i<labels.length;i++){final int target=i;Button b=new Button(this);workspaceTabs[i]=b;b.setText(labels[i]);Retro.button(b);b.setTextSize(13);b.setContentDescription("Open "+labels[i]+" workspace");b.setOnClickListener(v->showWorkspace(target));tabs.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));}root.addView(tabs,2);
         ((android.view.ViewGroup)status.getParent()).removeView(status);root.addView(status,3);showWorkspace(0);
     }
     static final int BG=0xff1d2027, PANEL=0xff303640, LED=0xff90f569;
