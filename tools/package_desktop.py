@@ -16,6 +16,10 @@ with zipfile.ZipFile(root/f'mp3-lab-{platform}.zip','w',zipfile.ZIP_DEFLATED,str
             if f.is_file():z.write(f,f.relative_to(root/'windows-runtime').as_posix())
     for f in (root/"studio-runtime").rglob("*"):
         if f.is_file():z.write(f,"studio/"+f.relative_to(root/"studio-runtime").as_posix())
+    if platform=='windows':
+        # App-local CRT for the GUI as well as the separately supervised worker.
+        for f in (root/'studio-runtime/stems').glob('*.dll'):
+            if f.name.lower()!='onnxruntime.dll':z.write(f,f.name)
     index=[]
     for p in metadata['packages']:
         base=pathlib.Path(p['manifest_path']).parent
