@@ -41,7 +41,7 @@ jobs:
       - name: Build Rust release
         run: cargo test --locked --release
       - name: Build bundled native stem worker
-        run: cargo build --release --manifest-path ../vendor/amp-stem-worker/Cargo.toml --target-dir target
+        run: cargo test --release --manifest-path ../vendor/amp-stem-worker/Cargo.toml --target-dir target
       - name: Package built-in stem runtime and downloader
         run: python ../tools/prepare_studio_assets.py ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
       - name: Build Rust release binary
@@ -150,7 +150,7 @@ jobs:
         run: |
           python ../tools/prepare_studio_assets.py android
           python ../tools/prepare_android_sources.py
-          gradle :app:assembleDebug :app:assembleDebugAndroidTest lintDebug --stacktrace
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest lintDebug --stacktrace
       - name: Name APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk ../mp3-lab.apk
