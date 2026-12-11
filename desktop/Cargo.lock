@@ -1777,6 +1777,7 @@ dependencies = [
 name = "mp3-lab"
 version = "0.3.0"
 dependencies = [
+ "libc",
  "eframe",
  "reqwest",
  "rfd",
