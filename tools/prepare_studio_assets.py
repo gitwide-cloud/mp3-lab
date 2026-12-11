@@ -1,5 +1,5 @@
 """Pin and package MP3 Lab's built-in model, runtime and desktop page downloader."""
-import argparse, hashlib, io, pathlib, tarfile, urllib.request, zipfile, json
+import argparse, hashlib, io, pathlib, tarfile, urllib.request, zipfile, json, subprocess, sys, importlib.metadata
 import package_stems
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -42,16 +42,32 @@ def main():
         runtime=sorted(candidates)[-1]
         for dll in runtime.glob('*.dll'):shutil.copy2(dll,stem_dir/dll.name)
         (stem_dir/'LICENSES/Microsoft-CRT-NOTICE.txt').write_text('Microsoft Visual C++ app-local runtime redistributables. Copyright Microsoft Corporation. Distributed under the Visual Studio redistribution terms: https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files\n',encoding='utf-8')
-    name,size,digest=DOWNLOADS[platform];binary=checked(f'https://github.com/yt-dlp/yt-dlp/releases/download/{PIN}/{name}',size,digest)
-    downloader=stage/('yt-dlp.exe' if platform=='windows' else 'yt-dlp');downloader.write_bytes(binary);downloader.chmod(0o755)
     name,size,digest=DOWNLOADS['source'];source=checked(f'https://github.com/yt-dlp/yt-dlp/releases/download/{PIN}/{name}',size,digest)
+    build=ROOT/'dist/downloader-build';build.mkdir(parents=True,exist_ok=True)
+    source_file=build/name;source_file.write_bytes(source)
+    # Build a minimal, independent extractor. Upstream all-in-one binaries also
+    # bundle optional copyleft libraries which MP3 Lab neither uses nor needs.
+    subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','pyinstaller==6.16.0'],check=True)
+    subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--no-deps',str(source_file)],check=True)
+    entry=build/'download_entry.py';entry.write_text('import yt_dlp\nif __name__ == "__main__": yt_dlp.main()\n',encoding='utf-8')
+    args=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onefile','--name','yt-dlp','--distpath',str(stage),'--workpath',str(build/'work'),'--specpath',str(build),'--collect-submodules','yt_dlp']
+    for module in ['mutagen','readline','curl_cffi','Crypto','Cryptodome','brotli','brotlicffi','websockets','requests','urllib3','certifi','xattr']:
+        args+=['--exclude-module',module]
+    subprocess.run(args+[str(entry)],check=True)
+    downloader=stage/('yt-dlp.exe' if platform=='windows' else 'yt-dlp');downloader.chmod(0o755)
+    subprocess.run([str(downloader),'--version'],check=True,timeout=30)
     notices=stage/'licenses';notices.mkdir(exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(source),mode='r:gz') as archive:
         for member in archive.getmembers():
             if member.isfile() and pathlib.PurePosixPath(member.name).name in ['LICENSE','THIRD_PARTY_LICENSES.txt']:
                 (notices/('yt-dlp-'+pathlib.PurePosixPath(member.name).name)).write_bytes(archive.extractfile(member).read())
-    if not (notices/'yt-dlp-THIRD_PARTY_LICENSES.txt').is_file():
-        (notices/'yt-dlp-THIRD_PARTY_LICENSES.txt').write_bytes(fetch(f'https://raw.githubusercontent.com/yt-dlp/yt-dlp/{PIN}/THIRD_PARTY_LICENSES.txt'))
+    # This custom binary excludes the optional dependencies listed in upstream's
+    # all-in-one binary notice. Keep an explicit build inventory rather than
+    # pretending that upstream binary's license list describes our payload.
+    (notices/'Downloader-BUILD.json').write_text(json.dumps({'yt_dlp_source_sha256':digest,'yt_dlp':PIN,'python':sys.version,'pyinstaller':'6.16.0','excluded_optional_libraries':['mutagen','readline','curl_cffi','Crypto','Cryptodome','brotli','brotlicffi','websockets','requests','urllib3','certifi','xattr']},indent=2),encoding='utf-8')
+    python_version='.'.join(map(str,sys.version_info[:3]))
+    (notices/'Python-LICENSE.txt').write_bytes(fetch(f'https://raw.githubusercontent.com/python/cpython/v{python_version}/LICENSE'))
+    (notices/'PyInstaller-COPYING.txt').write_bytes(fetch('https://raw.githubusercontent.com/pyinstaller/pyinstaller/v6.16.0/COPYING.txt'))
     out=ROOT/'dist';out.mkdir(exist_ok=True)
     with zipfile.ZipFile(out/'studio-third-party-sources.zip','w',zipfile.ZIP_DEFLATED) as z:
         z.writestr('yt-dlp-'+PIN+'.tar.gz',source)
