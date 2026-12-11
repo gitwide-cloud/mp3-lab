@@ -148,6 +148,10 @@ jobs:
           path.write_bytes(base64.b64decode(key, validate=True))
           with open(os.environ['GITHUB_ENV'], 'a') as env: env.write('MP3_LAB_KEYSTORE=' + str(path) + '\n')
           PY
+      - uses: actions/cache@v4
+        with:
+          path: dist/source-cache
+          key: android-source-notices-${{ hashFiles('tools/prepare_android_sources.py') }}
       - name: Compile Android APK
         env:
           MP3_LAB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}

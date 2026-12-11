@@ -1,4 +1,5 @@
-<p align="center"><img src="assets/logo.png" alt="mp3 lightning lab" width="420"></p>
+<p align="center"><img src="assets/icon.png" alt="MP3 Lab icon" width="96"></p>
+<h1 align="center">MP3⚡lab</h1>
 <p align="center"><strong>An independent audio studio with a classic metallic player feel.</strong><br>Single-track editing | Multitrack mixes | Stem removal | Audio downloads</p>
 <p align="center"><a href="https://github.com/gitwide-cloud/mp3-lab/releases">Downloads</a> | <a href="https://github.com/gitwide-cloud/mp3-lab/actions">Builds</a> | <a href="https://github.com/gitwide-cloud/mp3-lab/issues">Report a problem</a> | <a href="CONTRIBUTING.md">Contribute</a></p>
 
@@ -8,7 +9,9 @@
 
 Android users choose `mp3-lab.apk`. Linux users choose `mp3-lab-linux.zip` and install FFmpeg plus the desktop libraries below. These are preview builds.
 
-**0.3 studio expansion is under development on `feature/standalone-studio`.** The last published working baseline is [0.2.2 preview 27](https://github.com/gitwide-cloud/mp3-lab/releases/tag/v0.2.2-preview.27). This table describes the new branch, not already-released features.
+**Studio preview (0.3)** adds the four workspaces below. Choose the installer/APK from the matching release; older downloads do not include all studio features. The [0.2.2 baseline](https://github.com/gitwide-cloud/mp3-lab/releases/tag/v0.2.2-preview.27) remains available.
+
+![MP3 Lab single-track editor](assets/screenshots/desktop.png)
 
 ## Four workspaces, one independent app
 
@@ -22,6 +25,19 @@ Android users choose `mp3-lab.apk`. Linux users choose `mp3-lab-linux.zip` and i
 Stem separation is an offline render job, not a promise of real-time processing or perfect isolation. Mobile web-page extraction is not implemented. Protected/DRM media is unsupported. Download only media you have permission to use.
 
 MP3 Lab has its own app identity, data and releases. It does **not** require AMP Verse, an AMP server or an AMP library. Selected MIT implementations are brought over with [source attribution](third-party/amp-verse/PROVENANCE.md). The supplied artwork and Winamp-inspired metallic theme stay here.
+
+## A look inside
+
+![Multitrack editing](assets/screenshots/desktop-multitrack.png)
+
+<details>
+<summary>Stems, downloader and Android screenshots</summary>
+
+![Desktop stem removal](assets/screenshots/desktop-stems.png)
+![Desktop downloader](assets/screenshots/desktop-downloader.png)
+<img src="assets/screenshots/android-stems.png" alt="Android stem removal" width="280"> <img src="assets/screenshots/android-downloader.png" alt="Android audio downloader" width="280">
+
+</details>
 
 ## Keep your work
 
