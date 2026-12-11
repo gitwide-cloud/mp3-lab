@@ -2,9 +2,16 @@
 use eframe::egui;
 use std::{path::{Path,PathBuf},process::{Command,Child,Stdio},sync::mpsc::{self,Receiver},thread,time::Duration};
 mod skin;
+mod audio;
+mod stems;
+mod processing;
+mod studio;
+mod download;
+mod jobs;
 
 #[derive(Default)]
 struct Editor {
+    studio:studio::Studio, processing:processing::Processing, render_cancel:Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     input: Option<PathBuf>, duration:f64, start:f64, end:f64, fade_in:f64, fade_out:f64,
     gain:f64, normalize:bool, player:Option<Child>,
     exporting:Option<Receiver<Result<PathBuf,String>>>, status:String,
@@ -16,7 +23,7 @@ struct Editor {
 }
 impl Drop for Editor { fn drop(&mut self) {self.stop();} }
 impl Editor {
-    fn stop(&mut self){self.kill_player();self.preview_job=None;self.started=None;self.offset=0.0;self.paused=false;if let Some(p)=self.preview_path.take(){let _=std::fs::remove_file(p);}}
+    fn stop(&mut self){if let Some(c)=self.render_cancel.take(){c.store(true,std::sync::atomic::Ordering::Relaxed);}self.kill_player();self.preview_job=None;self.started=None;self.offset=0.0;self.paused=false;if let Some(p)=self.preview_path.take(){let _=std::fs::remove_file(p);}}
     fn kill_player(&mut self){if let Some(mut p)=self.player.take(){let _=p.kill();let _=p.wait();}}
     fn elapsed(&self)->f64{self.offset+self.started.map(|s|s.elapsed().as_secs_f64()).unwrap_or(0.0)}
     fn pause(&mut self){
@@ -49,7 +56,7 @@ impl Editor {
         match duration(&p){
             Ok(d) if d>0.0 && d.is_finite()=>{
                 self.duration=d;self.start=0.0;self.end=d;self.fade_in=0.0;self.fade_out=0.0;
-                self.gain=0.0;self.normalize=false;self.input=Some(p.clone());self.status="Reading waveform…".into();
+                self.gain=0.0;self.normalize=false;self.processing=Default::default();self.input=Some(p.clone());self.status="Reading waveform…".into();
                 self.waveform.clear();self.peak_db=None;
                 let(tx,rx)=mpsc::channel();self.wave_job=Some(rx);thread::spawn(move||{let _=tx.send(read_waveform(&p,d));});
             }
@@ -59,6 +66,7 @@ impl Editor {
     }
     fn filter(&self)->String{
         let mut f=vec!["asetpts=PTS-STARTPTS".to_string()];
+        f.extend(self.processing.filters().unwrap_or_default());
         if self.normalize {f.push("loudnorm=I=-16:TP=-3:LRA=11".into())}
         if self.gain.abs()>0.001 {f.push(format!("volume={:.2}dB",self.gain))}
         if self.fade_in>0.0 {f.push(format!("afade=t=in:st=0:d={:.4}",self.fade_in))}
@@ -74,11 +82,10 @@ impl Editor {
         self.preview_start=self.start;self.preview_end=self.end;
         let start=self.start;let length=self.length();let(tx,rx)=mpsc::channel();self.preview_job=Some(rx);
         self.status=if edited{"Preparing edited preview…".into()}else{"Preparing original preview…".into()};
+        let processing=if edited{self.processing}else{Default::default()};let token=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));self.render_cancel=Some(token.clone());
         thread::spawn(move||{
             let output=std::env::temp_dir().join(format!("mp3-lab-preview-{}-{}.wav",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-            let result=command("ffmpeg").args(["-hide_banner","-nostdin","-y","-loglevel","error","-ss"]).arg(format!("{start:.5}"))
-                .arg("-i").arg(p).arg("-t").arg(format!("{length:.5}")).args(["-vn","-af"]).arg(filter).args(["-c:a","pcm_s16le","-ar","48000"]).arg(&output).output();
-            let result=match result{Ok(r) if r.status.success()=>Ok(output.clone()),Ok(r)=>Err(String::from_utf8_lossy(&r.stderr).into_owned()),Err(e)=>Err(e.to_string())};
+            let result=audio::render(&p,start,length,processing,&filter,&output,token).map(|_|output.clone());
             let failed=result.is_err();if tx.send(result).is_err()||failed{let _=std::fs::remove_file(output);}
         });
     }
@@ -91,16 +98,9 @@ impl Editor {
         self.stop();let (tx,rx)=mpsc::channel();self.exporting=Some(rx);
         let start=self.start;let length=self.length();let filters=self.filter();
         self.status="Exporting 256 kbps MP3".into();
+        let processing=self.processing;let token=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));self.render_cancel=Some(token.clone());
         thread::spawn(move||{
-            let result=command("ffmpeg").args(["-hide_banner","-nostdin","-y","-loglevel","error","-ss"])
-                .arg(format!("{start:.5}")).arg("-i").arg(&input).arg("-t").arg(format!("{length:.5}"))
-                .args(["-vn","-af"]).arg(filters).args(["-codec:a","libmp3lame","-b:a","256k","-id3v2_version","3"])
-                .arg(&output).output();
-            let outcome=match result{
-                Ok(r) if r.status.success()=>Ok(output),
-                Ok(r)=>Err(String::from_utf8_lossy(&r.stderr).to_string()),
-                Err(e)=>Err(e.to_string())
-            };
+            let outcome=audio::render(&input,start,length,processing,&filters,&output,token).and_then(|_|jobs::validate_audio(&output)).map(|_|output);
             let _=tx.send(outcome);
         });
     }
@@ -108,7 +108,7 @@ impl Editor {
 fn tool(n:&str)->PathBuf{
     let filename=if cfg!(windows){format!("{n}.exe")}else{n.into()};
     if let Ok(exe)=std::env::current_exe(){
-        if let Some(dir)=exe.parent(){let p=dir.join(&filename);if p.exists(){return p}}
+        if let Some(dir)=exe.parent(){let p=dir.join(&filename);if p.exists(){return p}let p=dir.join("studio").join(&filename);if p.exists(){return p}}
     }
     filename.into()
 }
@@ -141,7 +141,7 @@ impl eframe::App for Editor{
  fn ui(&mut self,ui:&mut egui::Ui,_:&mut eframe::Frame){
     let ctx=ui.ctx().clone();
     if let Some(rx)=&self.exporting{match rx.try_recv(){
-        Ok(result)=>{self.status=match result{Ok(p)=>format!("Saved {}",p.display()),Err(e)=>format!("Export failed: {e}")};self.exporting=None;},
+        Ok(result)=>{self.status=match result{Ok(p)=>format!("Saved {}",p.display()),Err(e)=>if e.to_ascii_lowercase().contains("cancel"){"Cancelled".into()}else{format!("Export failed: {e}")}};self.exporting=None;},
         Err(mpsc::TryRecvError::Disconnected)=>{self.status="Export interrupted".into();self.exporting=None;},
         Err(mpsc::TryRecvError::Empty)=>ctx.request_repaint_after(Duration::from_millis(100))
     }}
@@ -178,12 +178,14 @@ impl eframe::App for Editor{
  }
 }
 fn main()->eframe::Result{
-    let mut viewport=egui::ViewportBuilder::default().with_inner_size([1100.0,780.0]).with_min_inner_size([980.0,740.0]).with_decorations(false);
+    let mut viewport=egui::ViewportBuilder::default().with_inner_size([1100.0,860.0]).with_min_inner_size([980.0,740.0]).with_decorations(false);
     if let Ok(icon)=eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")){viewport=viewport.with_icon(icon);}
     let opt=eframe::NativeOptions{viewport,..Default::default()};
     eframe::run_native("mp3ϟlab",opt,Box::new(|cc|{
         skin::configure(&cc.egui_ctx);let mut editor=Editor::default();editor.volume=80.0;
         if let Some(path)=std::env::var_os("MP3_LAB_DEMO"){editor.load_path(path.into());editor.start=3.0;editor.end=16.0;editor.fade_in=1.2;editor.fade_out=1.2;editor.normalize=true;editor.clamp();}
+        if let Ok(tab)=std::env::var("MP3_LAB_SCREENSHOT_TAB"){editor.studio.tab=tab.parse().unwrap_or(0);}
+        if editor.studio.tab==1{if let Some(path)=editor.input.clone(){for(lane,position)in[(0,0.),(1,6.)]{editor.studio.add(studio::Clip{path:path.clone(),lane,position,source_in:3.,source_out:16.,gain:-6.,fade_in:1.,fade_out:1.,normalize:false,processing:Default::default()});}}}
         Ok(Box::new(editor))
     }))
 }

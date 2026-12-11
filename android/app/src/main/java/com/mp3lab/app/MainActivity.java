@@ -20,6 +20,24 @@ import com.arthenica.ffmpegkit.ReturnCode;
 
 public class MainActivity extends Activity {
     static final int PICK=10, SAVE=11;
+    boolean foreground;
+    MobileTimeline timeline;
+    StudioTools studioTools;
+    private android.media.AudioManager focusManager;
+    private android.media.AudioFocusRequest previewFocus;
+    boolean focusPreview(){if(!foreground)return false;if(focusManager==null)focusManager=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);if(previewFocus==null)previewFocus=new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()).setOnAudioFocusChangeListener(change->{if(change<0){stop();if(timeline!=null)timeline.stop();if(studioTools!=null)studioTools.stopPreview();}},handler).build();return focusManager.requestAudioFocus(previewFocus)==android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED;}
+    void releasePreviewFocus(){if(focusManager!=null&&previewFocus!=null)focusManager.abandonAudioFocusRequest(previewFocus);}
+    java.util.ArrayList<View> singleViews=new java.util.ArrayList<>();
+    View timelineBlock,stemBlock,downloadBlock,resultBlock;
+    final Button[] workspaceTabs=new Button[4];
+    void showWorkspace(int workspace){for(int i=0;i<workspaceTabs.length;i++)if(workspaceTabs[i]!=null){workspaceTabs[i].setSelected(i==workspace);workspaceTabs[i].setTextColor(i==workspace?0xff163c7f:0xff101216);}stop();timeline.stop();studioTools.stopPreview();for(View v:singleViews)v.setVisibility(workspace==0?View.VISIBLE:View.GONE);timelineBlock.setVisibility(workspace==1?View.VISIBLE:View.GONE);stemBlock.setVisibility(workspace==2?View.VISIBLE:View.GONE);downloadBlock.setVisibility(workspace==3?View.VISIBLE:View.GONE);resultBlock.setVisibility(workspace>=2?View.VISIBLE:View.GONE);if(workspace==1)timeline.panel.setVisibility(View.VISIBLE);editorScroll.scrollTo(0,0);}
+    void timelineSection(){
+        int existing=root.getChildCount();for(int i=2;i<existing;i++)singleViews.add(root.getChildAt(i));
+        timeline=new MobileTimeline(this);timeline.attach();timelineBlock=root.getChildAt(existing);
+        studioTools=new StudioTools(this);studioTools.attach();stemBlock=root.getChildAt(existing+1);downloadBlock=root.getChildAt(existing+2);resultBlock=root.getChildAt(existing+3);
+        LinearLayout tabs=new LinearLayout(this);String[] labels={"Single","Multitrack","Stems","Download"};for(int i=0;i<labels.length;i++){final int target=i;Button b=new Button(this);workspaceTabs[i]=b;b.setText(labels[i]);Retro.button(b);b.setTextSize(13);b.setContentDescription("Open "+labels[i]+" workspace");b.setOnClickListener(v->showWorkspace(target));tabs.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));}root.addView(tabs,2);
+        ((android.view.ViewGroup)status.getParent()).removeView(status);root.addView(status,3);showWorkspace(0);
+    }
     static final int BG=0xff1d2027, PANEL=0xff303640, LED=0xff90f569;
     final Handler handler=new Handler(Looper.getMainLooper());
     LinearLayout root;
@@ -126,6 +144,8 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(timeline!=null){if(req==MobileTimeline.PICK){timeline.importAudio(data.getData());return;}if(req==MobileTimeline.EXPORT){timeline.export(data.getData());return;}if(req==MobileTimeline.SAVE_PROJECT||req==MobileTimeline.OPEN_PROJECT){timeline.project(data.getData(),req==MobileTimeline.SAVE_PROJECT);return;}}
+        if(req==StudioTools.SAVE_RESULT){studioTools.export(data.getData());return;}
         if(req==PICK)load(data.getData());
         if(req==SAVE)export(data.getData());
     }
@@ -187,6 +207,7 @@ public class MainActivity extends Activity {
     }
     void preview(boolean edited){
         if(input==null||busy)return;
+        if(timeline!=null)timeline.stop();if(studioTools!=null)studioTools.stopPreview();
         if(end-start<.05){report("Choose a longer clip");return;}
         double requested=waveformView.position;
         stop();playbackStart=start;playbackEnd=end;pendingSeek=Math.max(start,Math.min(end-.001,requested));busy=true;report("Preparing preview...");
@@ -199,11 +220,11 @@ public class MainActivity extends Activity {
             handler.post(()->{
                 if(generation!=previewGeneration||isDestroyed()){busy=false;return;}
                 try{
-                    player=new MediaPlayer();player.setDataSource(dest.getAbsolutePath());
+                    if(!focusPreview())throw new IOException("Audio is in use; try again");player=new MediaPlayer();player.setDataSource(dest.getAbsolutePath());
                     player.prepare();player.setOnCompletionListener(mp->{stop();report("Preview finished");});
                     player.seekTo((long)((pendingSeek-playbackStart)*1000),MediaPlayer.SEEK_CLOSEST);
                     player.start();report(edited?"Playing edited preview":"Playing original clip");
-                }catch(Exception e){report(e.getMessage());}finally{busy=false;}
+                }catch(Exception e){stop();report(e.getMessage());}finally{busy=false;}
             });
         });
     }
@@ -215,7 +236,7 @@ public class MainActivity extends Activity {
         if(target!=seconds)report("Preview seeks within the selected clip. Move IN/OUT to include more audio.");
     }
     void stop(){
-        previewGeneration++;
+        releasePreviewFocus();previewGeneration++;
         if(player!=null){try{player.stop();}catch(Exception ignored){}player.release();player=null;}
     }
     void save(){
@@ -276,7 +297,7 @@ public class MainActivity extends Activity {
         try{org.json.JSONObject saved=SessionStore.snapshot(this);if(saved!=null)state.putString("editingSession",saved.toString());}catch(Exception ignored){}
         super.onSaveInstanceState(state);
     }
-    @Override protected void onDestroy(){handler.removeCallbacks(checkpoint);stop();super.onDestroy();}
-    @Override protected void onResume(){super.onResume();handler.post(playbackTick);}
-    @Override protected void onPause(){handler.removeCallbacks(playbackTick);handler.removeCallbacks(checkpoint);SessionStore.save(this);stop();super.onPause();}
+    @Override protected void onDestroy(){if(timeline!=null)timeline.close();if(studioTools!=null)studioTools.close();handler.removeCallbacks(checkpoint);stop();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();foreground=true;handler.post(playbackTick);}
+    @Override protected void onPause(){foreground=false;if(timeline!=null)timeline.stop();if(studioTools!=null)studioTools.stopPreview();handler.removeCallbacks(playbackTick);handler.removeCallbacks(checkpoint);SessionStore.save(this);stop();super.onPause();}
 }

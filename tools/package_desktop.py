@@ -2,6 +2,8 @@ import json, pathlib, subprocess, sys, zipfile
 root=pathlib.Path(__file__).resolve().parents[1]
 platform=sys.argv[1]
 metadata=json.loads(subprocess.check_output(['cargo','metadata','--locked','--format-version','1'],cwd=root/'desktop'))
+worker_metadata=json.loads(subprocess.check_output(['cargo','metadata','--locked','--format-version','1','--manifest-path',str(root/'vendor/amp-stem-worker/Cargo.toml')]))
+metadata['packages']=list({p['id']:p for p in metadata['packages']+worker_metadata['packages']}.values())
 with zipfile.ZipFile(root/f'mp3-lab-{platform}.zip','w',zipfile.ZIP_DEFLATED,strict_timestamps=False) as z:
     binary='mp3-lab.exe' if platform=='windows' else 'mp3-lab'
     z.write(root/'desktop/target/release'/binary,binary)
@@ -12,6 +14,12 @@ with zipfile.ZipFile(root/f'mp3-lab-{platform}.zip','w',zipfile.ZIP_DEFLATED,str
         z.write(root/'assets/mp3-lab.ico','mp3-lab.ico')
         for f in (root/'windows-runtime').rglob('*'):
             if f.is_file():z.write(f,f.relative_to(root/'windows-runtime').as_posix())
+    for f in (root/"studio-runtime").rglob("*"):
+        if f.is_file():z.write(f,"studio/"+f.relative_to(root/"studio-runtime").as_posix())
+    if platform=='windows':
+        # App-local CRT for the GUI as well as the separately supervised worker.
+        for f in (root/'studio-runtime/stems').glob('*.dll'):
+            if f.name.lower()!='onnxruntime.dll':z.write(f,f.name)
     index=[]
     for p in metadata['packages']:
         base=pathlib.Path(p['manifest_path']).parent

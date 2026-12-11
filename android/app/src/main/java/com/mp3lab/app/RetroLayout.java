@@ -77,6 +77,7 @@ final class RetroLayout {
         a.button(gains,"▥  Analyze peak",v->a.report(Double.isNaN(a.peakDb)?"Open audio to analyze peak":String.format(Locale.US,"Source peak: %.1f dBFS",a.peakDb)));a.addSection("Gain",gains);
         LinearLayout footer=a.column();footer.setPadding(a.dp(5),a.dp(6),a.dp(5),a.dp(6));footer.setBackground(Retro.plate(false));
         a.button(footer,"♫  Export MP3…   |   256 kbps",v->a.save());a.status=a.label("Ready. Open an audio file.",14,0xffeeeeed);a.add(footer,a.status);a.add(a.root,footer);
+        a.timelineSection();
         a.setContentView(scroll);a.refresh();
     }
     static void about(MainActivity a){

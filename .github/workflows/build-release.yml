@@ -30,30 +30,39 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
+          cache-on-failure: true
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth ffmpeg build-essential pkg-config zip libgtk-3-dev libxkbcommon-x11-0 libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev
+        run: sudo apt-get -o Dir::Etc::sourceparts="-" -o Dir::Etc::sourcelist="/etc/apt/sources.list.d/ubuntu.sources" update && sudo apt-get install -y xvfb xauth ffmpeg build-essential pkg-config zip libgtk-3-dev libxkbcommon-x11-0 libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev
       - name: Build Rust release
         run: cargo test --locked --release
+      - name: Build bundled native stem worker
+        run: cargo test --release --manifest-path ../vendor/amp-stem-worker/Cargo.toml --target-dir target
+      - name: Package built-in stem runtime and downloader
+        run: python ../tools/prepare_studio_assets.py ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
       - name: Build Rust release binary
         run: cargo build --locked --release
       - name: Verify audio export with FFmpeg
         if: runner.os == 'Linux'
-        run: cargo test --locked --release -- --include-ignored
+        run: MP3_LAB_STEM_RUNTIME="$PWD/../studio-runtime/stems" cargo test --locked --release -- --include-ignored
       - name: Capture desktop skin with real audio fixture
         if: runner.os == 'Linux'
         run: |
           ffmpeg -y -f lavfi -i 'aevalsrc=0.6*sin(440*2*PI*t)*(0.15+0.85*sin(PI*t/20)*sin(PI*t/20)):s=48000:d=20' /tmp/Skin-check.wav
-          timeout 40s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MP3_LAB_DEMO=/tmp/Skin-check.wav MP3_LAB_SCREENSHOT=../desktop-skin.png target/release/mp3-lab
+          timeout 40s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MP3_LAB_STEM_RUNTIME="$PWD/../studio-runtime/stems" MP3_LAB_DEMO=/tmp/Skin-check.wav MP3_LAB_SCREENSHOT=../desktop-skin.png target/release/mp3-lab
+          for tab in 1 2 3; do timeout 40s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MP3_LAB_STEM_RUNTIME="$PWD/../studio-runtime/stems" MP3_LAB_DEMO=/tmp/Skin-check.wav MP3_LAB_SCREENSHOT_TAB=$tab MP3_LAB_SCREENSHOT=../desktop-studio-$tab.png target/release/mp3-lab; done
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
           name: mp3-lab-skin-preview
-          path: desktop-skin.png
+          path: desktop-*.png
       - name: Retrieve matching source-built Windows audio tools
         if: runner.os == 'Windows'
         env:
@@ -64,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -OutFile "$env:RUNNER_TEMP/rcedit.exe"
-          & "$env:RUNNER_TEMP/rcedit.exe" target/release/mp3-lab.exe --set-icon ../assets/mp3-lab.ico --set-file-version 0.2.0 --set-product-version 0.2.0
+          & "$env:RUNNER_TEMP/rcedit.exe" target/release/mp3-lab.exe --set-icon ../assets/mp3-lab.ico --set-file-version 0.3.0 --set-product-version 0.3.0
           if ($LASTEXITCODE -ne 0) { throw 'Icon embedding failed' }
       - name: Package executable and dependency licenses
         run: python ../tools/package_desktop.py ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
@@ -86,6 +95,11 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw 'Silent install failed' }
           python ../tools/verify_windows_package.py "$installDir"
           if ($LASTEXITCODE -ne 0) { throw 'Installed package test failed' }
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: mp3-lab-studio-sources
+          path: dist/studio-third-party-sources.zip
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
@@ -134,12 +148,21 @@ jobs:
           path.write_bytes(base64.b64decode(key, validate=True))
           with open(os.environ['GITHUB_ENV'], 'a') as env: env.write('MP3_LAB_KEYSTORE=' + str(path) + '\n')
           PY
+      - uses: actions/cache@v4
+        with:
+          path: dist/source-cache
+          key: android-source-notices-${{ hashFiles('tools/prepare_android_sources.py') }}
       - name: Compile Android APK
         env:
           MP3_LAB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
         run: |
+          python ../tools/prepare_studio_assets.py android
           python ../tools/prepare_android_sources.py
-          gradle :app:assembleDebug :app:assembleDebugAndroidTest lintDebug --stacktrace
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest lintDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-test-assets
+          path: android/app/src/main/assets/
       - name: Name APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk ../mp3-lab.apk
@@ -157,10 +180,55 @@ jobs:
           path: dist/android-third-party-sources.zip
           if-no-files-found: error
 
+  android-tests:
+    name: Android audio and lifecycle acceptance
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-test-assets
+          path: android/app/src/main/assets
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-window -memory 3072 -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb logcat -c
+            gradle -p android -Pqa :app:connectedDebugAndroidTest --stacktrace; code=$?; adb logcat -d > android/emulator-logcat.txt; exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-acceptance-report
+          path: |
+            android/emulator-logcat.txt
+            android/app/build/outputs/androidTest-results
+            android/app/build/reports/androidTests
+            android/app/build/outputs/connected_android_test_additional_output
+
   release:
+    if: github.ref == 'refs/heads/main'
     name: Publish GitHub Release after all builds pass
     runs-on: ubuntu-24.04
-    needs: [desktop, android]
+    needs: [desktop, android, android-tests]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -189,7 +257,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "v0.2.2-preview.${{ github.run_number }}" dist/* \
-            --target "${{ github.sha }}" --title "mp3⚡lab Android 0.2.2 - playback seeking and verified exports" --prerelease \
-            --notes "Android 0.2.2: waveform Seek mode moves actual preview playback; IN/OUT mode places trim points, and zoom/pan/1 ms controls remain available. Preview seeking is limited to the selected clip. Exports explicitly encode 44.1 kHz stereo MP3 at 256 kbps, truncate destination documents and verify the saved audio after closing the output stream. Pixel 7 device tests cover real content-URI export/playback, replacing an existing document, actual player seeking, audio processing, rotation and session recovery. Persistent signing continues from 0.2.1. Older temporary-key previews may require a one-time uninstall: export work first. Windows users: install mp3-lab-setup.exe; all audio tools are included. Portable development remains deferred. Linux requires system FFmpeg. Sources, notices, screenshots and SHA256SUMS.txt are attached."
+          gh release create "v0.3.0-preview.${{ github.run_number }}" dist/* \
+            --target "${{ github.sha }}" --title "mp3 Lab 0.3 - standalone audio studio" --prerelease \
+            --notes "MP3 Lab standalone studio preview: single-track editing, multitrack arrangement, real bundled SCNet stem separation and built-in downloader controls. Desktop supports direct audio and supported page links; Android downloads direct HTTPS audio and processes stem selections up to ten minutes. Original files remain unchanged. MP3 Lab remains a separate app, repository and signing identity from AMP Verse. Windows: use mp3-lab-setup.exe, with required audio/stem/download tools included. Linux requires system FFmpeg. Sources, dependency notices and SHA256SUMS.txt accompany the release. See README and acceptance record for tested workflows and remaining limitations."
 

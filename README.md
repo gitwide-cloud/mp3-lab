@@ -1,76 +1,56 @@
-# ⚡ MP3 Lab
+<p align="center"><img src="assets/icon.png" alt="MP3 Lab icon" width="96"></p>
+<h1 align="center">MP3⚡lab</h1>
+<p align="center"><strong>An independent audio studio with a classic metallic player feel.</strong><br>Single-track editing | Multitrack mixes | Stem removal | Audio downloads</p>
+<p align="center"><a href="https://github.com/gitwide-cloud/mp3-lab/releases">Downloads</a> | <a href="https://github.com/gitwide-cloud/mp3-lab/actions">Builds</a> | <a href="https://github.com/gitwide-cloud/mp3-lab/issues">Report a problem</a> | <a href="CONTRIBUTING.md">Contribute</a></p>
 
-<img src="assets/logo.png" alt="mp3 lightning lab" width="320">
+## Get MP3 Lab
 
-Free, open-source clip editor with a retro Winamp-inspired interface. MP3 Lab has a Rust desktop edition for Windows and Linux and a native Android edition.
+**Windows: install `mp3-lab-setup.exe` from [GitHub Releases](https://github.com/gitwide-cloud/mp3-lab/releases).** The installer includes the audio tools it needs. Older ZIPs remain available for history; the installer is the supported Windows route.
 
-## Download builds
+Android users choose `mp3-lab.apk`. Linux users choose `mp3-lab-linux.zip` and install FFmpeg plus the desktop libraries below. These are preview builds.
 
-**[GitHub Releases](https://github.com/gitwide-cloud/mp3-lab/releases)**
+**Studio preview (0.3)** adds the four workspaces below. Choose the installer/APK from the matching release; older downloads do not include all studio features. The [0.2.2 baseline](https://github.com/gitwide-cloud/mp3-lab/releases/tag/v0.2.2-preview.27) remains available.
 
-Every push to `main` starts GitHub Actions jobs for Windows, Linux and Android. A versioned `v0.2.2-preview.N` release is published **only if all three builds and required checks succeed**. Existing releases are preserved. Check [Actions](https://github.com/gitwide-cloud/mp3-lab/actions) for results. These are preview builds.
+![MP3 Lab single-track editor](assets/screenshots/desktop.png)
 
-**Windows: download `mp3-lab-setup.exe` and install the app.** The current priority is verifying the installed Windows application. Portable development is deferred until that workflow is working reliably.
+## Four workspaces, one independent app
 
-Release files:
-- `mp3-lab-setup.exe`: Windows 10/11 x64 installer, including all audio tools
-- `windows-audio-sources.tar.gz`: corresponding sources and build recipe for bundled Windows audio tools
-- `mp3-lab-linux.zip`: Linux desktop executable
-- `mp3-lab.apk`: Android ARM64 preview installer (Android 8+), persistently signed from 0.2.1
-- `android-third-party-sources.zip`: pinned audio dependency sources and build scripts
-- `SHA256SUMS.txt` and `THIRD_PARTY_NOTICES.md`
+| Workspace | What it does | Desktop | Android |
+| --- | --- | --- | --- |
+| Single Track | Trim, seek/preview, fades, gain, -16 LUFS normalization, constant 256 kbps MP3 | Yes | Yes; session recovery and waveform zoom |
+| Multitrack | Independent lanes, timeline offsets, trims/fades/gain, project save/reopen, continuous mixed MP3 | Up to 32 clips | Up to 16 clips / 8 lanes |
+| Stems | Real SCNet separation; vocal/drum/bass/other balance; remove vocals or keep vocals only | Bundled native CPU worker/model | Bundled ONNX model/runtime; selections up to 10 minutes |
+| Downloader | Download, validate and open completed audio in the editor | Direct files and supported pages through bundled yt-dlp | Direct HTTPS audio files |
 
-## Features
+Stem separation is an offline render job, not a promise of real-time processing or perfect isolation. Mobile web-page extraction is not implemented. Protected/DRM media is unsupported. Download only media you have permission to use.
 
-- Set clip start and end points
-- Preview original or processed audio
-- Fade in and fade out
-- Normalize loudness to -16 LUFS
-- Adjust gain -24 dB to +12 dB
-- Apply a peak limiter
-- Export MP3 at constant 256 kbps
+MP3 Lab has its own app identity, data and releases. It does **not** require AMP Verse, an AMP server or an AMP library. Selected MIT implementations are brought over with [source attribution](third-party/amp-verse/PROVENANCE.md). The supplied artwork and Winamp-inspired metallic theme stay here.
 
-## Build requirements
+## A look inside
 
-### Windows / Linux
-```sh
-cd desktop
-cargo build --release
-```
+![Multitrack editing](assets/screenshots/desktop-multitrack.png)
 
-Published Windows downloads include `ffmpeg.exe`, `ffprobe.exe` and `ffplay.exe`; neither a separate FFmpeg installation nor a Visual C++ runtime installer is needed. The installer creates shortcuts and an uninstaller without requiring administrator rights.
+<details>
+<summary>Stems, downloader and Android screenshots</summary>
 
-For local source builds and Linux, install FFmpeg with `ffmpeg`, `ffprobe` and `ffplay` available on PATH. On Ubuntu, install `ffmpeg libxkbcommon-x11-0 libegl1 libgl1 libx11-6`. A desktop session with OpenGL support is required.
+![Desktop stem removal](assets/screenshots/desktop-stems.png)
+![Desktop downloader](assets/screenshots/desktop-downloader.png)
+<img src="assets/screenshots/android-stems.png" alt="Android stem removal" width="280"> <img src="assets/screenshots/android-downloader.png" alt="Android audio downloader" width="280">
 
-### Android
-Use JDK 17, Android SDK 35, Gradle 8.9 and run:
+</details>
 
-```sh
-cd android
-python ../tools/prepare_android_sources.py
-gradle :app:assembleDebug
-```
+## Keep your work
 
-The app uses `dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9` to encode audio locally. APK support is ARM64 only.
+Original source files stay unchanged. Save a multitrack project and retain its source audio; missing sources can be relinked. Moving projects between devices may require relinking. Android single-track sessions save in app-private storage and survive rotation/reopening. Uninstalling or clearing app data removes those sessions; export important work first.
 
-## Development status and limitations
+Android signing is stable from 0.2.1 onward. A much older temporary-key preview may need one uninstall after exporting current work. No new signing identity is introduced here.
 
-- Rust selection/filter tests run on Windows and Linux. Linux CI also generates audio and verifies an actual 256 kbps MP3 export and trim duration.
-- On November 7, 2026, the connected Pixel 7 (Android 16) passed three instrumentation tests covering rotation, Activity recreation, disk session recovery, waveform zoom/pan/pinch and precise trim placement, plus real audio trim, fades, gain, normalization, MP3 bitrate/duration, saving and replacing an Android document, playing that saved URI and actual preview seeking. Run `gradle -Pqa :app:connectedDebugAndroidTest` to repeat.
-- Screenshots of the actual Linux desktop UI and Android layout are reviewed. Windows packaging tests the included tools with only Windows system directories on PATH, then silently installs the installer into a fresh folder and repeats audio tests. Manual listening and a complete file-picker/save workflow have not been fully validated.
-- Android APKs remain development previews. From 0.2.1, CI uses a persistent signing key so future upgrades retain app data. Older previews used temporary keys: if Android rejects the upgrade, export current work before a one-time uninstall. Uninstalling or clearing app data deletes saved sessions.
-- Both apps use the supplied metallic player reference, with real decoded audio waveforms, yellow trim handles, green displays, blue sliders and metallic controls. The mobile layout stacks panels for touch use; it is not a screenshot pasted over the app.
-- Android is written in Java; the desktop apps are written in Rust.
-- Android saves imported audio and editing settings in app-private storage and restores them after rotation or reopening. The screen stays on while a track is open and the app is visible. Unfinished exports must be restarted.
-- Pinch or use +/− to zoom the waveform; drag horizontally to pan. Select Seek and tap to move actual preview playback within the selected clip. Select IN/OUT and tap to place trim points, drag yellow handles, or use 1 ms nudges. Fit shows the whole track. Tap clip times or fade/gain values for exact numeric entry.
-- Linux desktop depends on system libraries and FFmpeg; binaries are not AppImages.
-- Windows bundles an LGPL FFmpeg build. Linux uses system audio tools. Source archives and notices accompany releases.
+## Build and test
+
+See [development setup](docs/DEVELOPMENT.md) for model/runtime packaging and audio tests. Rust desktop uses eframe; Android uses Java and FFmpegKit. Windows installers include FFmpeg/FFprobe/FFplay. Linux requires system `ffmpeg libxkbcommon-x11-0 libegl1 libgl1 libx11-6`, a desktop session and OpenGL support.
+
+Changes are checked against [studio acceptance criteria](ISA.md). Build status, audio tests, visual acceptance and publication are tracked separately.
 
 ## Licensing
 
-Original MP3 Lab code is MIT licensed. The pinned Android audio dependency is the LGPL-3.0 audio variant; GPL codec variants are not used. APK assets include license texts, accessible through Open Source Licenses. Releases include dependency sources and rebuild instructions. Desktop ZIPs include Rust dependency notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with Winamp.
-
-## Contributing
-
-Issues and pull requests welcome. Functional testing and accessibility improvements are especially valuable.
-
+MP3 Lab code is MIT licensed. Audio tools, ONNX Runtime, SCNet, downloader dependencies and fonts keep their own licenses. Release packages include notices and corresponding source archives where required. See [third-party notices](THIRD_PARTY_NOTICES.md). Not affiliated with Winamp.

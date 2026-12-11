@@ -1,4 +1,5 @@
 """Preserve pinned upstream sources, build scripts and license notices for redistribution."""
+import time
 import concurrent.futures, hashlib, io, json, pathlib, re, tarfile, urllib.request, zipfile
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -6,7 +7,24 @@ OUT=ROOT/'dist'; OUT.mkdir(exist_ok=True)
 ASSETS=ROOT/'android/app/src/main/assets/licenses'; ASSETS.mkdir(parents=True,exist_ok=True)
 PIN='469e560b89a9ba4cab357d2c306c676b0c611745'
 def fetch(url):
-    with urllib.request.urlopen(url,timeout=180) as r: return r.read()
+    cache=OUT/'source-cache'/hashlib.sha256(url.encode()).hexdigest()
+    if cache.exists():return cache.read_bytes()
+    urls=[url]
+    if url.startswith('https://repo.maven.apache.org/maven2/'):
+        urls.append(url.replace('https://repo.maven.apache.org/maven2/','https://repo1.maven.org/maven2/'))
+    for attempt in range(5):
+        for candidate in urls:
+            try:
+                request=urllib.request.Request(candidate,headers={'User-Agent':'MP3-Lab-source-builder/0.3'})
+                with urllib.request.urlopen(request,timeout=180) as r:data=r.read()
+                cache.parent.mkdir(parents=True,exist_ok=True)
+                cache.write_bytes(data)
+                return data
+            except urllib.error.HTTPError as error:
+                if error.code not in (429,500,502,503,504):raise
+                failure=error
+        if attempt==4:raise failure
+        time.sleep(2**(attempt+1))
 wrapper=fetch(f'https://codeload.github.com/ffmpegkit-maintained/ffmpeg/tar.gz/{PIN}')
 tar=tarfile.open(fileobj=io.BytesIO(wrapper),mode='r:gz')
 def member(suffix):
@@ -24,9 +42,15 @@ items=list(concurrent.futures.ThreadPoolExecutor(max_workers=4).map(source,names
 # Exact upstream wrapper and build scripts, external library sources, plus Java helper sources.
 items.append(('ffmpegkit-'+PIN,f'https://github.com/ffmpegkit-maintained/ffmpeg/tree/{PIN}',wrapper))
 smart_sources=[]
+smart_hashes={
+    'smart-exception-java':'8275af16bcb006e3547edb18f1eda54875a4d749409290d9d0e97fed013e3be9',
+    'smart-exception-common':'dd1541b83d88a284fedf2db38d81b27ad43340a8c890b7414d63c81ec6a7e5b8',
+}
 for artifact in ['smart-exception-java','smart-exception-common']:
     url=f'https://repo.maven.apache.org/maven2/com/arthenica/{artifact}/0.2.1/{artifact}-0.2.1-sources.jar'
-    data=fetch(url);smart_sources.append((artifact,url,data))
+    data=fetch(url)
+    assert hashlib.sha256(data).hexdigest()==smart_hashes[artifact],artifact+' source checksum mismatch'
+    smart_sources.append((artifact,url,data))
     with zipfile.ZipFile(io.BytesIO(data)) as jar:
         header=next(jar.read(n).decode().split('*/')[0]+'*/' for n in jar.namelist() if n.endswith('.java'))
         (ASSETS/(artifact+'-BSD-3-Clause.txt')).write_text(header,encoding='utf-8')
