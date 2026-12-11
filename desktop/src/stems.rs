@@ -49,11 +49,21 @@ impl Drop for Guard {
         }
     }
 }
+fn diagnostic(error: impl std::fmt::Display, cancel: &AtomicBool) -> String {
+    if cancel.load(Ordering::Relaxed) {
+        "Stem processing cancelled".into()
+    } else {
+        error.to_string()
+    }
+}
 pub fn separate(
     audio: Vec<f32>,
     cancel: Arc<AtomicBool>,
     timeout: Duration,
 ) -> Result<[Vec<f32>; 4], String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Stem processing cancelled".into());
+    }
     if audio.is_empty()
         || audio.len() % 2 != 0
         || audio.len() > MAX_FRAMES * 2
@@ -131,10 +141,12 @@ pub fn separate(
     let _guard = Guard(child, done, Some(watcher));
     let frames = audio.len() / 2;
     let header = serde_json::json!({"version":1,"request_id":"lab","frames":frames,"sample_rate":44100,"channels":2});
-    writeln!(input, "{header}").map_err(|e| e.to_string())?;
+    writeln!(input, "{header}").map_err(|e| diagnostic(e, &cancel))?;
     for chunk in audio.chunks(8192) {
         let bytes: Vec<_> = chunk.iter().flat_map(|f| f.to_le_bytes()).collect();
-        input.write_all(&bytes).map_err(|e| e.to_string())?;
+        input
+            .write_all(&bytes)
+            .map_err(|e| diagnostic(e, &cancel))?;
     }
     drop(input);
     let mut reader = BufReader::new(output);
@@ -143,11 +155,14 @@ pub fn separate(
         .by_ref()
         .take(4097)
         .read_until(b'\n', &mut line)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| diagnostic(e, &cancel))?;
     if line.len() > 4096 || !line.ends_with(b"\n") {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Stem processing cancelled".into());
+        }
         return Err("Stem worker failed, timed out or exceeded its memory budget".into());
     }
-    let h: serde_json::Value = serde_json::from_slice(&line).map_err(|e| e.to_string())?;
+    let h: serde_json::Value = serde_json::from_slice(&line).map_err(|e| diagnostic(e, &cancel))?;
     if h["request_id"] != "lab"
         || h["frames"].as_u64() != Some(frames as u64)
         || h["parts"] != serde_json::json!(["vocals", "drums", "bass", "other"])
@@ -157,7 +172,9 @@ pub fn separate(
     let mut parts: [Vec<f32>; 4] = std::array::from_fn(|_| Vec::with_capacity(frames * 2));
     for part in &mut parts {
         let mut bytes = vec![0u8; frames * 8];
-        reader.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+        reader
+            .read_exact(&mut bytes)
+            .map_err(|e| diagnostic(e, &cancel))?;
         for b in bytes.chunks_exact(4) {
             let v = f32::from_le_bytes(b.try_into().unwrap());
             if !v.is_finite() {
@@ -236,5 +253,16 @@ mod tests {
         crate::jobs::validate_audio(&output).unwrap();
         assert!((crate::duration(&output).unwrap() - 1.).abs() < 0.1);
         assert_eq!(original, std::fs::read(source).unwrap());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let token = cancel.clone();
+        let begin = Instant::now();
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(10));
+            token.store(true, Ordering::Relaxed);
+        });
+        let error = separate(pcm, cancel, Duration::from_secs(120)).unwrap_err();
+        trigger.join().unwrap();
+        assert!(error.to_ascii_lowercase().contains("cancel"), "{error}");
+        assert!(begin.elapsed() < Duration::from_secs(10));
     }
 }

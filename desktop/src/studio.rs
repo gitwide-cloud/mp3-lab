@@ -163,6 +163,7 @@ pub struct Studio {
     player: Option<Child>,
     preview_file: Option<PathBuf>,
     previewing: bool,
+    cancel_requested: bool,
     pub download: crate::download::Downloader,
 }
 impl Drop for Studio {
@@ -173,6 +174,9 @@ impl Drop for Studio {
 }
 impl Studio {
     pub fn stop(&mut self) {
+        if self.job.is_some() {
+            self.cancel_requested = true;
+        }
         if let Some(c) = self.cancel.take() {
             c.store(true, Ordering::Relaxed);
         }
@@ -225,6 +229,7 @@ impl Studio {
         self.cancel = Some(token.clone());
         self.job = Some(rx);
         self.previewing = preview;
+        self.cancel_requested = false;
         self.status = "Rendering mix…".into();
         std::thread::spawn(move || {
             let result = render(&clips, &out, token).map(|_| out.clone());
@@ -258,7 +263,13 @@ impl Studio {
                                 self.status = format!("Saved {}", p.display());
                             }
                         }
-                        Err(e) => self.status = e,
+                        Err(e) => {
+                            self.status = if self.cancel_requested {
+                                "Cancelled".into()
+                            } else {
+                                e
+                            }
+                        }
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -469,6 +480,11 @@ impl Studio {
             }
             if ui.button("Stop / cancel").clicked() {
                 self.stop();
+                self.status = if self.job.is_some() {
+                    "Cancelling render...".into()
+                } else {
+                    "Stopped".into()
+                };
             }
         });
         ui.label(&self.status);

@@ -141,7 +141,7 @@ impl eframe::App for Editor{
  fn ui(&mut self,ui:&mut egui::Ui,_:&mut eframe::Frame){
     let ctx=ui.ctx().clone();
     if let Some(rx)=&self.exporting{match rx.try_recv(){
-        Ok(result)=>{self.status=match result{Ok(p)=>format!("Saved {}",p.display()),Err(e)=>format!("Export failed: {e}")};self.exporting=None;},
+        Ok(result)=>{self.status=match result{Ok(p)=>format!("Saved {}",p.display()),Err(e)=>if e.to_ascii_lowercase().contains("cancel"){"Cancelled".into()}else{format!("Export failed: {e}")}};self.exporting=None;},
         Err(mpsc::TryRecvError::Disconnected)=>{self.status="Export interrupted".into();self.exporting=None;},
         Err(mpsc::TryRecvError::Empty)=>ctx.request_repaint_after(Duration::from_millis(100))
     }}
