@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
                     player.prepare();player.setOnCompletionListener(mp->{stop();report("Preview finished");});
                     player.seekTo((long)((pendingSeek-playbackStart)*1000),MediaPlayer.SEEK_CLOSEST);
                     player.start();report(edited?"Playing edited preview":"Playing original clip");
-                }catch(Exception e){report(e.getMessage());}finally{busy=false;}
+                }catch(Exception e){stop();report(e.getMessage());}finally{busy=false;}
             });
         });
     }
@@ -235,7 +235,7 @@ public class MainActivity extends Activity {
         if(target!=seconds)report("Preview seeks within the selected clip. Move IN/OUT to include more audio.");
     }
     void stop(){
-        previewGeneration++;
+        releasePreviewFocus();previewGeneration++;
         if(player!=null){try{player.stop();}catch(Exception ignored){}player.release();player=null;}
     }
     void save(){
