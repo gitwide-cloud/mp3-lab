@@ -23,9 +23,20 @@ public class MainActivity extends Activity {
     boolean foreground;
     MobileTimeline timeline;
     StudioTools studioTools;
-    boolean focusPreview(){return foreground;}
-    void releasePreviewFocus(){}
-    void timelineSection(){timeline=new MobileTimeline(this);timeline.attach();studioTools=new StudioTools(this);studioTools.attach();}
+    private android.media.AudioManager focusManager;
+    private android.media.AudioFocusRequest previewFocus;
+    boolean focusPreview(){if(!foreground)return false;if(focusManager==null)focusManager=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);if(previewFocus==null)previewFocus=new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()).setOnAudioFocusChangeListener(change->{if(change<0){stop();if(timeline!=null)timeline.stop();if(studioTools!=null)studioTools.stopPreview();}},handler).build();return focusManager.requestAudioFocus(previewFocus)==android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED;}
+    void releasePreviewFocus(){if(focusManager!=null&&previewFocus!=null)focusManager.abandonAudioFocusRequest(previewFocus);}
+    java.util.ArrayList<View> singleViews=new java.util.ArrayList<>();
+    View timelineBlock,stemBlock,downloadBlock,resultBlock;
+    void showWorkspace(int workspace){stop();timeline.stop();studioTools.stopPreview();for(View v:singleViews)v.setVisibility(workspace==0?View.VISIBLE:View.GONE);timelineBlock.setVisibility(workspace==1?View.VISIBLE:View.GONE);stemBlock.setVisibility(workspace==2?View.VISIBLE:View.GONE);downloadBlock.setVisibility(workspace==3?View.VISIBLE:View.GONE);resultBlock.setVisibility(workspace>=2?View.VISIBLE:View.GONE);if(workspace==1)timeline.panel.setVisibility(View.VISIBLE);editorScroll.scrollTo(0,0);}
+    void timelineSection(){
+        int existing=root.getChildCount();for(int i=2;i<existing;i++)singleViews.add(root.getChildAt(i));
+        timeline=new MobileTimeline(this);timeline.attach();timelineBlock=root.getChildAt(existing);
+        studioTools=new StudioTools(this);studioTools.attach();stemBlock=root.getChildAt(existing+1);downloadBlock=root.getChildAt(existing+2);resultBlock=root.getChildAt(existing+3);
+        LinearLayout tabs=new LinearLayout(this);String[] labels={"Single","Multitrack","Stems","Download"};for(int i=0;i<labels.length;i++){final int target=i;Button b=new Button(this);b.setText(labels[i]);Retro.button(b);b.setTextSize(13);b.setContentDescription("Open "+labels[i]+" workspace");b.setOnClickListener(v->showWorkspace(target));tabs.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));}root.addView(tabs,2);
+        ((android.view.ViewGroup)status.getParent()).removeView(status);root.addView(status,3);showWorkspace(0);
+    }
     static final int BG=0xff1d2027, PANEL=0xff303640, LED=0xff90f569;
     final Handler handler=new Handler(Looper.getMainLooper());
     LinearLayout root;
@@ -195,6 +206,7 @@ public class MainActivity extends Activity {
     }
     void preview(boolean edited){
         if(input==null||busy)return;
+        if(timeline!=null)timeline.stop();if(studioTools!=null)studioTools.stopPreview();
         if(end-start<.05){report("Choose a longer clip");return;}
         double requested=waveformView.position;
         stop();playbackStart=start;playbackEnd=end;pendingSeek=Math.max(start,Math.min(end-.001,requested));busy=true;report("Preparing preview...");
@@ -207,7 +219,7 @@ public class MainActivity extends Activity {
             handler.post(()->{
                 if(generation!=previewGeneration||isDestroyed()){busy=false;return;}
                 try{
-                    player=new MediaPlayer();player.setDataSource(dest.getAbsolutePath());
+                    if(!focusPreview())throw new IOException("Audio is in use; try again");player=new MediaPlayer();player.setDataSource(dest.getAbsolutePath());
                     player.prepare();player.setOnCompletionListener(mp->{stop();report("Preview finished");});
                     player.seekTo((long)((pendingSeek-playbackStart)*1000),MediaPlayer.SEEK_CLOSEST);
                     player.start();report(edited?"Playing edited preview":"Playing original clip");

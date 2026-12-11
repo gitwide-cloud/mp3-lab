@@ -11,6 +11,11 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class StudioTest {
+    @Test public void workspaceControlsRenderAtPhoneWidth()throws Exception{
+        android.app.Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
+        MainActivity a=(MainActivity)instrumentation.startActivitySync(new android.content.Intent(instrumentation.getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{for(int tab=0;tab<4;tab++){final int selected=tab;instrumentation.runOnMainSync(()->a.showWorkspace(selected));instrumentation.waitForIdleSync();Thread.sleep(100);instrumentation.runOnMainSync(()->{a.root.jumpDrawablesToCurrentState();assertTrue(a.root.getWidth()>0);android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(a.root.getWidth(),a.root.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);a.root.draw(new android.graphics.Canvas(image));String folder=InstrumentationRegistry.getArguments().getString("additionalTestOutputDir",a.getExternalFilesDir(null).toString());try(FileOutputStream out=new FileOutputStream(new File(folder,"studio-android-"+selected+".png"))){image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}catch(Exception error){throw new RuntimeException(error);}finally{image.recycle();}});}}finally{instrumentation.runOnMainSync(a::finish);}
+    }
     @Test public void actualStemModelSeparatesAndReconstructs()throws Exception{
         android.content.Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();float[] pcm=new float[44100*2];for(int i=0;i<44100;i++)pcm[i*2]=pcm[i*2+1]=(float)(.1*Math.sin(i*440*Math.PI*2/44100));
         try(StemEngine engine=new StemEngine(context)){float[][] parts=engine.separate(pcm);assertEquals(4,parts.length);double vocalEnergy=0;for(int i=0;i<pcm.length;i++){float sum=0;for(float[] p:parts){assertEquals(pcm.length,p.length);assertTrue(Float.isFinite(p[i]));sum+=p[i];}assertEquals(pcm[i],sum,1e-5);vocalEnergy+=parts[0][i]*parts[0][i];}assertTrue("Model must estimate a component",vocalEnergy>1e-12);

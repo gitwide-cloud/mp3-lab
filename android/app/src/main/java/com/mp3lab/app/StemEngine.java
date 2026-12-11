@@ -30,6 +30,9 @@ final class StemEngine implements AutoCloseable {
     }
     interface Progress{void window(double done,double total);}
     void render(File source,double start,double length,float[] levels,File output,File cache,AtomicBoolean cancel,Progress progress)throws Exception{
+        render(source,start,length,levels,output,cache,cancel,progress,"alimiter=limit=0.95:level=0:latency=1");
+    }
+    void render(File source,double start,double length,float[] levels,File output,File cache,AtomicBoolean cancel,Progress progress,String finishingFilters)throws Exception{
         if(length<=0||length>600||!Double.isFinite(length)||!Double.isFinite(start)||start<0||levels.length!=4)throw new IOException("Stem processing supports selections up to 10 minutes on mobile");for(float value:levels)if(!Float.isFinite(value)||value<0||value>2)throw new IOException("Invalid stem balance");
         File raw=File.createTempFile("stem-mix-",".pcm",cache),window=File.createTempFile("stem-window-",".pcm",cache);int total=(int)Math.round(length*44100),at=0,overlap=22050,hop=Spectral.FRAMES-overlap;float[] tail=new float[0];
         try{
@@ -39,7 +42,7 @@ final class StemEngine implements AutoCloseable {
                 float[][] parts=separate(audio,cancel);float[] result=new float[audio.length];for(int i=0;i<result.length;i++)for(int p=0;p<4;p++)result[i]+=parts[p][i]*levels[p];int blend=Math.min(tail.length,result.length)/2;for(int f=0;f<blend;f++){float ratio=f/(float)Math.max(1,blend-1);for(int ch=0;ch<2;ch++){int i=f*2+ch;result[i]=tail[i]*(1-ratio)+result[i]*ratio;}}
                 int decoded=audio.length/2,emit=frames<Spectral.FRAMES||decoded<frames?decoded:hop;tail=Arrays.copyOfRange(result,emit*2,result.length);for(int i=0;i<emit*2;i++)mixed.writeInt(Integer.reverseBytes(Float.floatToIntBits(result[i])));at+=emit;progress.window(at/44100.,length);if(decoded<frames)break;
             }}
-            if(cancel.get())throw new IOException("Stem processing cancelled");AudioJob.run(new String[]{"-y","-v","error","-f","f32le","-ar","44100","-ac","2","-i",raw.toString(),"-af","alimiter=limit=0.95:level=0:latency=1","-c:a","libmp3lame","-b:a","256k",output.toString()},cancel);
+            if(cancel.get())throw new IOException("Stem processing cancelled");AudioJob.run(new String[]{"-y","-v","error","-f","f32le","-ar","44100","-ac","2","-i",raw.toString(),"-af",finishingFilters,"-ar","44100","-ac","2","-c:a","libmp3lame","-b:a","256k",output.toString()},cancel);
         }finally{raw.delete();window.delete();}
     }
     public void close()throws OrtException{session.close();}

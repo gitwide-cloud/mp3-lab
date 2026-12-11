@@ -188,10 +188,40 @@ mod tests {
         for i in 0..pcm.len() {
             assert!((parts.iter().map(|p| p[i]).sum::<f32>() - pcm[i]).abs() < 1e-5);
         }
-        let dir=tempfile::tempdir().unwrap();let source=dir.path().join("source.wav");let output=dir.path().join("no-vocals.mp3");
-        assert!(crate::command("ffmpeg").args(["-v","error","-f","lavfi","-i","sine=frequency=440:duration=1"]).arg(&source).status().unwrap().success());
-        let original=std::fs::read(&source).unwrap();
-        crate::audio::render(&source,0.,1.,crate::processing::Processing{stems:[-1.,0.,0.,0.],..Default::default()},"alimiter=limit=0.95:level=0",&output,Arc::new(AtomicBool::new(false))).unwrap();
-        crate::jobs::validate_audio(&output).unwrap();assert!((crate::duration(&output).unwrap()-1.).abs()<0.1);assert_eq!(original,std::fs::read(source).unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.wav");
+        let output = dir.path().join("no-vocals.mp3");
+        assert!(
+            crate::command("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=1"
+                ])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let original = std::fs::read(&source).unwrap();
+        crate::audio::render(
+            &source,
+            0.,
+            1.,
+            crate::processing::Processing {
+                stems: [-1., 0., 0., 0.],
+                ..Default::default()
+            },
+            "alimiter=limit=0.95:level=0",
+            &output,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        crate::jobs::validate_audio(&output).unwrap();
+        assert!((crate::duration(&output).unwrap() - 1.).abs() < 0.1);
+        assert_eq!(original, std::fs::read(source).unwrap());
     }
 }

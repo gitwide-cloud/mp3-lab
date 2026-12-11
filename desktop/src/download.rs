@@ -232,14 +232,18 @@ pub fn fetch(
             "mp3",
             "--audio-quality",
             "256K",
-            "--ffmpeg-location",
-        ])
-        .arg(crate::tool("ffmpeg").parent().unwrap_or(Path::new(".")))
-        .args(["-o"])
-        .arg(dir.path().join("download.%(ext)s"))
-        .arg("--")
-        .arg(url)
-        .stdout(std::process::Stdio::null());
+        ]);
+        let ffmpeg = crate::tool("ffmpeg");
+        if ffmpeg.is_absolute() {
+            if let Some(dir) = ffmpeg.parent() {
+                cmd.arg("--ffmpeg-location").arg(dir);
+            }
+        }
+        cmd.args(["-o"])
+            .arg(dir.path().join("download.%(ext)s"))
+            .arg("--")
+            .arg(url)
+            .stdout(std::process::Stdio::null());
         crate::jobs::run(cmd, cancel.clone())?;
     }
     crate::jobs::validate_audio(&encoded)?;
