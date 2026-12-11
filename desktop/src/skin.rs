@@ -106,6 +106,9 @@ pub fn draw(e:&mut Editor,ui:&mut egui::Ui){
             ui.menu_button("Tools",|ui|{if ui.button("Audio tools / dependencies").clicked(){e.show_tools=true;ui.close();}});
             ui.menu_button("Help",|ui|{if ui.button("About mp3ϟlab").clicked(){e.show_about=true;ui.close();}});
         });});
+        panel(ui,|ui|{ui.horizontal_wrapped(|ui|{for(index,label)in[(0,"Single track"),(1,"Multitrack"),(3,"Stems"),(2,"Downloader")]{if ui.selectable_label(e.studio.tab==index,label).clicked(){e.stop();e.studio.stop();e.studio.tab=index;}}if e.input.is_some()&&ui.button("Add current clip to multitrack").clicked(){e.studio.add(crate::studio::Clip{path:e.input.clone().unwrap(),lane:e.studio.clips.len()%4,position:0.,source_in:e.start,source_out:e.end,gain:e.gain,fade_in:e.fade_in,fade_out:e.fade_out,normalize:e.normalize,processing:e.processing});}});});
+        if e.studio.tab==3{panel(ui,|ui|{ui.heading("Stem removal");if ui.button("Open source audio").clicked(){e.open();}ui.label(e.input.as_ref().map(|p|p.display().to_string()).unwrap_or_else(||"Open a track in Single track or here.".into()));crate::studio::processing_controls(ui,&mut e.processing);ui.horizontal_wrapped(|ui|{if ui.button("Preview processed clip").clicked(){e.play(true);}if ui.button("Stop / cancel").clicked(){e.stop();}if ui.add_enabled(e.exporting.is_none(),egui::Button::new("Export processed MP3")).clicked(){e.export();}});ui.label(&e.status);});return;}
+        if e.studio.tab!=0{panel(ui,|ui|{if let Some(p)=e.studio.show(ui){e.load_path(p);e.studio.tab=0;}});return;}
         ui.horizontal(|ui|{
             let width=ui.available_width();
             ui.allocate_ui(egui::vec2(width*0.64,96.0),|ui|{well(ui,|ui|{

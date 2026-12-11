@@ -1,7 +1,7 @@
 [Setup]
 AppId={{365A3C70-18F4-4647-AC50-3B88EBC17E34}
 AppName=MP3 Lab
-AppVersion=0.2.0
+AppVersion=0.3.0
 AppPublisher=MP3 Lab contributors
 AppPublisherURL=https://github.com/gitwide-cloud/mp3-lab
 DefaultDirName={localappdata}\Programs\MP3 Lab

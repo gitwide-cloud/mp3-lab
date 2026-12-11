@@ -1,0 +1,22 @@
+name: Bug report
+description: Report an MP3 Lab problem
+body:
+  - type: input
+    id: version
+    attributes:
+      label: MP3 Lab version and platform
+      placeholder: Windows installer 0.3.x / Android / Linux
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: What happened and how to reproduce it
+      description: Include the expected result, actual result and any error shown. Avoid private audio unless you want to share it publicly.
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workspace and source format
+      placeholder: Single Track, Multitrack, Stems or Downloader; MP3/WAV/etc.

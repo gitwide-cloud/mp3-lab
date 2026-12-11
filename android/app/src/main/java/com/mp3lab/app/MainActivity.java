@@ -20,6 +20,12 @@ import com.arthenica.ffmpegkit.ReturnCode;
 
 public class MainActivity extends Activity {
     static final int PICK=10, SAVE=11;
+    boolean foreground;
+    MobileTimeline timeline;
+    StudioTools studioTools;
+    boolean focusPreview(){return foreground;}
+    void releasePreviewFocus(){}
+    void timelineSection(){timeline=new MobileTimeline(this);timeline.attach();studioTools=new StudioTools(this);studioTools.attach();}
     static final int BG=0xff1d2027, PANEL=0xff303640, LED=0xff90f569;
     final Handler handler=new Handler(Looper.getMainLooper());
     LinearLayout root;
@@ -126,6 +132,8 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(timeline!=null){if(req==MobileTimeline.PICK){timeline.importAudio(data.getData());return;}if(req==MobileTimeline.EXPORT){timeline.export(data.getData());return;}if(req==MobileTimeline.SAVE_PROJECT||req==MobileTimeline.OPEN_PROJECT){timeline.project(data.getData(),req==MobileTimeline.SAVE_PROJECT);return;}}
+        if(req==StudioTools.SAVE_RESULT){studioTools.export(data.getData());return;}
         if(req==PICK)load(data.getData());
         if(req==SAVE)export(data.getData());
     }
@@ -276,7 +284,7 @@ public class MainActivity extends Activity {
         try{org.json.JSONObject saved=SessionStore.snapshot(this);if(saved!=null)state.putString("editingSession",saved.toString());}catch(Exception ignored){}
         super.onSaveInstanceState(state);
     }
-    @Override protected void onDestroy(){handler.removeCallbacks(checkpoint);stop();super.onDestroy();}
-    @Override protected void onResume(){super.onResume();handler.post(playbackTick);}
-    @Override protected void onPause(){handler.removeCallbacks(playbackTick);handler.removeCallbacks(checkpoint);SessionStore.save(this);stop();super.onPause();}
+    @Override protected void onDestroy(){if(timeline!=null)timeline.close();if(studioTools!=null)studioTools.close();handler.removeCallbacks(checkpoint);stop();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();foreground=true;handler.post(playbackTick);}
+    @Override protected void onPause(){foreground=false;if(timeline!=null)timeline.stop();if(studioTools!=null)studioTools.stopPreview();handler.removeCallbacks(playbackTick);handler.removeCallbacks(checkpoint);SessionStore.save(this);stop();super.onPause();}
 }

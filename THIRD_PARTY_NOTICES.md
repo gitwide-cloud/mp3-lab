@@ -39,3 +39,14 @@ key; uninstall the preview first if its signing key differs (back up exported fi
 No production signing key or proprietary component is required to rebuild MP3 Lab.
 
 The retro player styling is independently implemented. MP3 Lab is not affiliated with Winamp.
+
+
+## Standalone studio expansion (0.3)
+
+AMP Verse and AMP Downloader implementations are MIT licensed and vendored with source commits and licenses in `third-party/amp-verse`. This app does not require either product to be installed.
+
+Bundled SCNet int8 model: square-zero-labs/scnet revision af9bf78fdf676109a67211b32a3b54a1069acd40, SHA256 98228931494151762a1c4ab1ec7899a894b1f81fd4a509921a9d2f9bacc50845. SCNet/model attribution and MIT license accompany the model. Native adapter provenance is in `vendor/amp-stem-worker/NOTICES.md`.
+
+Microsoft ONNX Runtime 1.22.0 is MIT licensed. Native and Android runtime notices are bundled. Rust ort and FFT dependencies preserve their MIT/Apache notices in the distribution.
+
+Desktop page downloads use yt-dlp 2026.12.06 as a separate bundled executable. Upstream code is Unlicense; bundled dependencies retain the licenses in its THIRD_PARTY_LICENSES.txt. That notice and the exact source tarball accompany releases. No claim is made that compiled downloader dependencies share MP3 Lab's MIT license. Mobile networking derives from AMP Downloader's MIT DirectAudio implementation.

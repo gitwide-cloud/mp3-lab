@@ -12,6 +12,8 @@ with zipfile.ZipFile(root/f'mp3-lab-{platform}.zip','w',zipfile.ZIP_DEFLATED,str
         z.write(root/'assets/mp3-lab.ico','mp3-lab.ico')
         for f in (root/'windows-runtime').rglob('*'):
             if f.is_file():z.write(f,f.relative_to(root/'windows-runtime').as_posix())
+    for f in (root/"studio-runtime").rglob("*"):
+        if f.is_file():z.write(f,"studio/"+f.relative_to(root/"studio-runtime").as_posix())
     index=[]
     for p in metadata['packages']:
         base=pathlib.Path(p['manifest_path']).parent

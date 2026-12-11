@@ -12,3 +12,10 @@ mp3-lab-*.zip
 mp3-lab-setup.exe
 desktop-skin.png
 android/app/src/main/assets/licenses/
+
+studio-runtime/
+vendor/**/target/
+android/app/src/main/assets/models/
+
+__pycache__/
+*.pyc

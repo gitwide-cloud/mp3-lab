@@ -1,0 +1,52 @@
+"""Pin and package MP3 Lab's built-in model, runtime and desktop page downloader."""
+import argparse, hashlib, io, pathlib, tarfile, urllib.request, zipfile, json
+import package_stems
+
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+PIN='2026.12.06'
+DOWNLOADS={
+ 'windows':('yt-dlp.exe',23634477,'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5'),
+ 'linux':('yt-dlp_linux',41146552,'babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046'),
+ 'source':('yt-dlp.tar.gz',6032978,'cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f')}
+def checked(url,size,digest):
+    return package_stems.checked(fetch(url,size),package_stems.Asset(url,size,digest))
+def fetch(url,limit=100_000_000):
+    with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'MP3-Lab-builder/0.3'}),timeout=180) as r:
+        data=r.read(limit+1)
+    if len(data)>limit:raise ValueError('Build download exceeded bound')
+    return data
+def model():return package_stems.fetch_asset(package_stems.MODEL)
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('platform',choices=['windows','linux','android']);args=parser.parse_args()
+    if args.platform=='android':
+        assets=ROOT/'android/app/src/main/assets';(assets/'models').mkdir(parents=True,exist_ok=True);(assets/'licenses').mkdir(exist_ok=True)
+        (assets/'models/scnet.int8.onnx').write_bytes(model())
+        (assets/'licenses/SCNet-MIT.txt').write_bytes(package_stems.fetch_asset(package_stems.MODEL_LICENSE))
+        for name in ['LICENSE','ThirdPartyNotices.txt']:
+            (assets/'licenses'/('ONNXRuntime-'+name+'.txt')).write_bytes(fetch('https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/'+name))
+        (assets/'licenses/AMP-Verse-MIT.txt').write_bytes((ROOT/'third-party/amp-verse/LICENSE').read_bytes())
+        return
+    platform=args.platform;stage=ROOT/'studio-runtime';stage.mkdir(exist_ok=True)
+    worker=ROOT/'desktop/target/release'/('amp-stem-worker.exe' if platform=='windows' else 'amp-stem-worker')
+    stem_dir=stage/'stems'
+    if not stem_dir.exists():package_stems.package(worker,stem_dir,platform+'-x64')
+    name,size,digest=DOWNLOADS[platform];binary=checked(f'https://github.com/yt-dlp/yt-dlp/releases/download/{PIN}/{name}',size,digest)
+    downloader=stage/('yt-dlp.exe' if platform=='windows' else 'yt-dlp');downloader.write_bytes(binary);downloader.chmod(0o755)
+    name,size,digest=DOWNLOADS['source'];source=checked(f'https://github.com/yt-dlp/yt-dlp/releases/download/{PIN}/{name}',size,digest)
+    notices=stage/'licenses';notices.mkdir(exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(source),mode='r:gz') as archive:
+        for member in archive.getmembers():
+            if member.isfile() and pathlib.PurePosixPath(member.name).name in ['LICENSE','THIRD_PARTY_LICENSES.txt']:
+                (notices/('yt-dlp-'+pathlib.PurePosixPath(member.name).name)).write_bytes(archive.extractfile(member).read())
+    if not (notices/'yt-dlp-THIRD_PARTY_LICENSES.txt').is_file():
+        (notices/'yt-dlp-THIRD_PARTY_LICENSES.txt').write_bytes(fetch(f'https://raw.githubusercontent.com/yt-dlp/yt-dlp/{PIN}/THIRD_PARTY_LICENSES.txt'))
+    out=ROOT/'dist';out.mkdir(exist_ok=True)
+    with zipfile.ZipFile(out/'studio-third-party-sources.zip','w',zipfile.ZIP_DEFLATED) as z:
+        z.writestr('yt-dlp-'+PIN+'.tar.gz',source)
+        for folder in [ROOT/'vendor/amp-stem-worker',ROOT/'third-party/amp-verse',notices,stem_dir/'LICENSES']:
+            for p in folder.rglob('*'):
+                if p.is_file() and 'target' not in p.parts:z.write(p,'sources/'+p.relative_to(ROOT).as_posix())
+        z.write(ROOT/'desktop/Cargo.lock','sources/desktop/Cargo.lock')
+        z.writestr('SOURCES.json',json.dumps({'yt-dlp':{'tag':PIN,'sha256':digest},'model':package_stems.MODEL.__dict__,'runtime':package_stems.RUNTIMES[platform+'-x64'][0].__dict__},indent=2))
+    print('Built-in stem runtime/model and downloader packaged with notices and sources.')
+if __name__=='__main__':main()
