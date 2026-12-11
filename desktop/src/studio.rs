@@ -424,27 +424,29 @@ impl Studio {
                     c.path = p;
                 }
             }
-            egui::Grid::new("clip-editor")
-                .num_columns(4)
-                .show(ui, |ui| {
-                    for (label, value) in [
-                        ("Timeline start", &mut c.position),
-                        ("Source IN", &mut c.source_in),
-                        ("Source OUT", &mut c.source_out),
-                        ("Gain dB", &mut c.gain),
-                        ("Fade in", &mut c.fade_in),
-                        ("Fade out", &mut c.fade_out),
-                    ] {
-                        ui.label(label);
-                        ui.add(egui::DragValue::new(value).speed(0.01));
+            ui.columns(2, |cols| {
+                egui::Grid::new("clip-editor")
+                    .num_columns(4)
+                    .show(&mut cols[0], |ui| {
+                        for (label, value) in [
+                            ("Timeline start", &mut c.position),
+                            ("Source IN", &mut c.source_in),
+                            ("Source OUT", &mut c.source_out),
+                            ("Gain dB", &mut c.gain),
+                            ("Fade in", &mut c.fade_in),
+                            ("Fade out", &mut c.fade_out),
+                        ] {
+                            ui.label(label);
+                            ui.add(egui::DragValue::new(value).speed(0.01));
+                            ui.end_row();
+                        }
+                        ui.label("Lane");
+                        ui.add(egui::DragValue::new(&mut c.lane).range(0..=15));
                         ui.end_row();
-                    }
-                    ui.label("Lane");
-                    ui.add(egui::DragValue::new(&mut c.lane).range(0..=15));
-                    ui.end_row();
-                });
-            ui.checkbox(&mut c.normalize, "Normalize to -16 LUFS");
-            processing_controls(ui, &mut c.processing);
+                    });
+                cols[0].checkbox(&mut c.normalize, "Normalize to -16 LUFS");
+                processing_controls(&mut cols[1], &mut c.processing);
+            });
         }
         if self.clips != before_edit {
             self.undo.push(before_edit);

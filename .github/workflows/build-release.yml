@@ -56,8 +56,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ffmpeg -y -f lavfi -i 'aevalsrc=0.6*sin(440*2*PI*t)*(0.15+0.85*sin(PI*t/20)*sin(PI*t/20)):s=48000:d=20' /tmp/Skin-check.wav
-          timeout 40s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MP3_LAB_DEMO=/tmp/Skin-check.wav MP3_LAB_SCREENSHOT=../desktop-skin.png target/release/mp3-lab
-          for tab in 1 2 3; do timeout 40s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MP3_LAB_DEMO=/tmp/Skin-check.wav MP3_LAB_SCREENSHOT_TAB=$tab MP3_LAB_SCREENSHOT=../desktop-studio-$tab.png target/release/mp3-lab; done
+          timeout 40s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MP3_LAB_STEM_RUNTIME="$PWD/../studio-runtime/stems" MP3_LAB_DEMO=/tmp/Skin-check.wav MP3_LAB_SCREENSHOT=../desktop-skin.png target/release/mp3-lab
+          for tab in 1 2 3; do timeout 40s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MP3_LAB_STEM_RUNTIME="$PWD/../studio-runtime/stems" MP3_LAB_DEMO=/tmp/Skin-check.wav MP3_LAB_SCREENSHOT_TAB=$tab MP3_LAB_SCREENSHOT=../desktop-studio-$tab.png target/release/mp3-lab; done
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
