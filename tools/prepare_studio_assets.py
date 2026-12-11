@@ -42,6 +42,10 @@ def main():
         runtime=sorted(candidates)[-1]
         for dll in runtime.glob('*.dll'):shutil.copy2(dll,stem_dir/dll.name)
         (stem_dir/'LICENSES/Microsoft-CRT-NOTICE.txt').write_text('Microsoft Visual C++ app-local runtime redistributables. Copyright Microsoft Corporation. Distributed under the Visual Studio redistribution terms: https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files\n',encoding='utf-8')
+        manifest=json.loads((stem_dir/'module.json').read_text())
+        manifest['payload_files']=[{'path':p.relative_to(stem_dir).as_posix(),'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted(stem_dir.rglob('*')) if p.is_file() and p.name!='module.json']
+        manifest['payload_bytes']=sum(p['bytes'] for p in manifest['payload_files']);manifest['file_count']=len(manifest['payload_files'])+1
+        (stem_dir/'module.json').write_bytes(package_stems.encode_manifest(manifest))
     name,size,digest=DOWNLOADS['source'];source=checked(f'https://github.com/yt-dlp/yt-dlp/releases/download/{PIN}/{name}',size,digest)
     build=ROOT/'dist/downloader-build';build.mkdir(parents=True,exist_ok=True)
     source_file=build/name;source_file.write_bytes(source)

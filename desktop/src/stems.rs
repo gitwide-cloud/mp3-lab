@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub const MAX_FRAMES: usize = 485100;
+static MODEL_JOB: Mutex<()> = Mutex::new(());
 pub fn directory() -> PathBuf {
     std::env::var_os("MP3_LAB_STEM_RUNTIME")
         .map(PathBuf::from)
@@ -60,6 +61,18 @@ pub fn separate(
     {
         return Err("Invalid stem input".into());
     }
+    let _serial = loop {
+        match MODEL_JOB.try_lock() {
+            Ok(guard) => break guard,
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("Cancelled while waiting for stem worker".into());
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => return Err("Stem worker lock unavailable".into()),
+        }
+    };
     let d = directory();
     let mut command = std::process::Command::new(d.join(if cfg!(windows) {
         "amp-stem-worker.exe"
