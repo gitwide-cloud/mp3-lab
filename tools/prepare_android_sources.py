@@ -1,4 +1,5 @@
 """Preserve pinned upstream sources, build scripts and license notices for redistribution."""
+import time
 import concurrent.futures, hashlib, io, json, pathlib, re, tarfile, urllib.request, zipfile
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -6,7 +7,13 @@ OUT=ROOT/'dist'; OUT.mkdir(exist_ok=True)
 ASSETS=ROOT/'android/app/src/main/assets/licenses'; ASSETS.mkdir(parents=True,exist_ok=True)
 PIN='469e560b89a9ba4cab357d2c306c676b0c611745'
 def fetch(url):
-    with urllib.request.urlopen(url,timeout=180) as r: return r.read()
+    for attempt in range(5):
+        try:
+            request=urllib.request.Request(url,headers={'User-Agent':'MP3-Lab-source-builder/0.3'})
+            with urllib.request.urlopen(request,timeout=180) as r:return r.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in (429,500,502,503,504) or attempt==4:raise
+            time.sleep(2**(attempt+1))
 wrapper=fetch(f'https://codeload.github.com/ffmpegkit-maintained/ffmpeg/tar.gz/{PIN}')
 tar=tarfile.open(fileobj=io.BytesIO(wrapper),mode='r:gz')
 def member(suffix):

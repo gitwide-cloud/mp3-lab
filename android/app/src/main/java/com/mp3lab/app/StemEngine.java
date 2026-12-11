@@ -10,12 +10,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** One CPU inference job, eleven-second windows, no network or AMP Verse dependency. */
 final class StemEngine implements AutoCloseable {
     static final String HASH="98228931494151762a1c4ab1ec7899a894b1f81fd4a509921a9d2f9bacc50845";
-    final OrtEnvironment environment=OrtEnvironment.getEnvironment();final OrtSession session;
+    final OrtEnvironment environment=OrtEnvironment.getEnvironment();final OrtSession session;final OrtSession.SessionOptions options;
     StemEngine(android.content.Context context)throws Exception{
         byte[] model;try(InputStream in=context.getAssets().open("models/scnet.int8.onnx");ByteArrayOutputStream out=new ByteArrayOutputStream()){MainActivity.copy(in,out);model=out.toByteArray();}
         StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(model))hash.append(String.format(Locale.ROOT,"%02x",b&255));if(model.length!=12900277||!HASH.equals(hash.toString()))throw new IOException("Bundled stem model verification failed");
-        try(OrtSession.SessionOptions options=new OrtSession.SessionOptions()){options.setIntraOpNumThreads(2);options.setInterOpNumThreads(1);session=environment.createSession(model,options);}
-        if(!session.getInputNames().equals(Collections.singleton("mix_spec"))||!session.getOutputNames().equals(Collections.singleton("stems_spec"))){session.close();throw new IOException("Unexpected stem model contract");}
+        options=new OrtSession.SessionOptions();try{options.setIntraOpNumThreads(2);options.setInterOpNumThreads(1);options.setCPUArenaAllocator(false);options.setMemoryPatternOptimization(false);options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);options.addConfigEntry("session.intra_op.allow_spinning","0");options.addConfigEntry("session.inter_op.allow_spinning","0");session=environment.createSession(model,options);}catch(Exception error){options.close();throw error;}
+        if(!session.getInputNames().equals(Collections.singleton("mix_spec"))||!session.getOutputNames().equals(Collections.singleton("stems_spec"))){session.close();options.close();throw new IOException("Unexpected stem model contract");}
     }
     float[][] separate(float[] original)throws Exception{return separate(original,new AtomicBoolean());}
     float[][] separate(float[] original,AtomicBoolean cancel)throws Exception{
@@ -45,5 +45,5 @@ final class StemEngine implements AutoCloseable {
             if(cancel.get())throw new IOException("Stem processing cancelled");AudioJob.run(new String[]{"-y","-v","error","-f","f32le","-ar","44100","-ac","2","-i",raw.toString(),"-af",finishingFilters,"-ar","44100","-ac","2","-c:a","libmp3lame","-b:a","256k",output.toString()},cancel);
         }finally{raw.delete();window.delete();}
     }
-    public void close()throws OrtException{session.close();}
+    public void close()throws OrtException{try{session.close();}finally{options.close();}}
 }

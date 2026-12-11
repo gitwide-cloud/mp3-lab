@@ -178,13 +178,14 @@ impl eframe::App for Editor{
  }
 }
 fn main()->eframe::Result{
-    let mut viewport=egui::ViewportBuilder::default().with_inner_size([1100.0,780.0]).with_min_inner_size([980.0,740.0]).with_decorations(false);
+    let mut viewport=egui::ViewportBuilder::default().with_inner_size([1100.0,860.0]).with_min_inner_size([980.0,740.0]).with_decorations(false);
     if let Ok(icon)=eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")){viewport=viewport.with_icon(icon);}
     let opt=eframe::NativeOptions{viewport,..Default::default()};
     eframe::run_native("mp3ϟlab",opt,Box::new(|cc|{
         skin::configure(&cc.egui_ctx);let mut editor=Editor::default();editor.volume=80.0;
         if let Some(path)=std::env::var_os("MP3_LAB_DEMO"){editor.load_path(path.into());editor.start=3.0;editor.end=16.0;editor.fade_in=1.2;editor.fade_out=1.2;editor.normalize=true;editor.clamp();}
         if let Ok(tab)=std::env::var("MP3_LAB_SCREENSHOT_TAB"){editor.studio.tab=tab.parse().unwrap_or(0);}
+        if editor.studio.tab==1{if let Some(path)=editor.input.clone(){for(lane,position)in[(0,0.),(1,6.)]{editor.studio.add(studio::Clip{path:path.clone(),lane,position,source_in:3.,source_out:16.,gain:-6.,fade_in:1.,fade_out:1.,normalize:false,processing:Default::default()});}}}
         Ok(Box::new(editor))
     }))
 }

@@ -30,6 +30,18 @@ def main():
     worker=ROOT/'desktop/target/release'/('amp-stem-worker.exe' if platform=='windows' else 'amp-stem-worker')
     stem_dir=stage/'stems'
     if not stem_dir.exists():package_stems.package(worker,stem_dir,platform+'-x64')
+    if platform=='windows':
+        import os, shutil
+        # ONNX Runtime uses the Microsoft C++ CRT. Ship the licensed app-local
+        # redistributable DLLs instead of assuming another app installed them.
+        candidates=list(pathlib.Path('C:/Program Files/Microsoft Visual Studio').glob('*/*/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT'))
+        explicit=os.environ.get('VCToolsRedistDir')
+        if explicit:candidates+=list(pathlib.Path(explicit).glob('x64/Microsoft.VC143.CRT'))
+        candidates=[p for p in candidates if (p/'vcruntime140.dll').is_file() and (p/'msvcp140.dll').is_file()]
+        if not candidates:raise ValueError('Microsoft app-local C++ redistributables required for Windows packaging')
+        runtime=sorted(candidates)[-1]
+        for dll in runtime.glob('*.dll'):shutil.copy2(dll,stem_dir/dll.name)
+        (stem_dir/'LICENSES/Microsoft-CRT-NOTICE.txt').write_text('Microsoft Visual C++ app-local runtime redistributables. Copyright Microsoft Corporation. Distributed under the Visual Studio redistribution terms: https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files\n',encoding='utf-8')
     name,size,digest=DOWNLOADS[platform];binary=checked(f'https://github.com/yt-dlp/yt-dlp/releases/download/{PIN}/{name}',size,digest)
     downloader=stage/('yt-dlp.exe' if platform=='windows' else 'yt-dlp');downloader.write_bytes(binary);downloader.chmod(0o755)
     name,size,digest=DOWNLOADS['source'];source=checked(f'https://github.com/yt-dlp/yt-dlp/releases/download/{PIN}/{name}',size,digest)
