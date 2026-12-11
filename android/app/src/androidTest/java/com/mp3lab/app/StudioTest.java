@@ -11,6 +11,20 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class StudioTest {
+    @Test public void restoredCompletedResultSavesToPlayableAndroidDocument()throws Exception{
+        android.app.Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
+        MainActivity a=(MainActivity)instrumentation.startActivitySync(new android.content.Intent(instrumentation.getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        File source=File.createTempFile("result-fixture-",".mp3",a.getFilesDir());android.net.Uri destination=null;
+        try{
+            assertTrue(ReturnCode.isSuccess(FFmpegKit.executeWithArguments(new String[]{"-y","-v","error","-f","lavfi","-i","sine=frequency=660:duration=1","-c:a","libmp3lame","-b:a","256k",source.toString()}).getReturnCode()));byte[] original=java.nio.file.Files.readAllBytes(source.toPath());
+            assertTrue(a.getSharedPreferences("studio-tools",0).edit().putString("result",source.getName()).commit());
+            android.content.ContentValues values=new android.content.ContentValues();values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"MP3-Lab-result-test.mp3");values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"audio/mpeg");destination=a.getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);assertNotNull(destination);final android.net.Uri selected=destination;
+            instrumentation.runOnMainSync(()->{StudioTools restored=new StudioTools(a);assertEquals(source,restored.result);assertNull(restored.pendingExport);restored.export(selected);});
+            long deadline=android.os.SystemClock.uptimeMillis()+10000;while(a.busy&&android.os.SystemClock.uptimeMillis()<deadline)Thread.sleep(25);assertFalse(a.busy);instrumentation.waitForIdleSync();
+            android.media.MediaPlayer player=new android.media.MediaPlayer();try{player.setDataSource(a,destination);player.prepare();assertEquals(1000,player.getDuration(),150);player.start();assertTrue(player.isPlaying());}finally{player.release();}
+            assertArrayEquals(original,java.nio.file.Files.readAllBytes(source.toPath()));
+        }finally{if(destination!=null)a.getContentResolver().delete(destination,null,null);a.getSharedPreferences("studio-tools",0).edit().remove("result").commit();source.delete();instrumentation.runOnMainSync(a::finish);}
+    }
     @Test public void workspaceControlsRenderAtPhoneWidth()throws Exception{
         android.app.Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
         MainActivity a=(MainActivity)instrumentation.startActivitySync(new android.content.Intent(instrumentation.getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
